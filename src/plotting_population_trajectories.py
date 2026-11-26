@@ -1,6 +1,7 @@
 """Figures for within-fish shared PCA and equal-fish population comparisons."""
 
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
@@ -63,7 +64,8 @@ def plot_pooled_population_trajectories(analysis, side, groups, *, dimensions=(0
         time_window_s=(0, 4), focus_window_s=(0, 4), colors=None, figsize=(14, 4.8),
         font_size=9, marker_interval_s=2.0, pca_fit=None, line_styles=None,
         legend_labels=None, legend_columns=1, title=None, legend_font_size=None,
-        legend_loc=None, legend_bbox_to_anchor=None):
+        legend_loc=None, legend_bbox_to_anchor=None, style_legend=None, suptitle=None,
+        view_angles=None, font_family=None, line_width=None):
     """Plot count-balanced pooled mean paths in flexible panels with fixed axes.
 
     ``groups`` is an ordered title->condition-list mapping. All panels reuse one
@@ -83,6 +85,14 @@ def plot_pooled_population_trajectories(analysis, side, groups, *, dimensions=(0
     optional ``legend_bbox_to_anchor`` positions it in axes coordinates.
     Set ``focus_window_s=None`` for uniform full-path emphasis without an early
     window; a single entry in groups creates one selectable overlay axes.
+
+    Optional appearance controls (defaults keep the original figure):
+    ``style_legend`` maps text->line style (e.g. {'Left': '-', 'Right': '--'});
+    the legend then lists each distinct legend label once by color plus gray
+    style keys. ``suptitle`` None keeps the descriptive two-line title, '' drops
+    it, and any other text replaces it. ``view_angles`` is (elevation, azimuth)
+    in degrees for 3D views. ``font_family`` sets all text; ``line_width``
+    overrides the mean-path width. 3D panes are white with a light grid.
     """
     fit = analysis['pooled_fits'][side] if pca_fit is None else pca_fit
     focus_bounds = () if focus_window_s is None else tuple(focus_window_s)
@@ -109,19 +119,27 @@ def plot_pooled_population_trajectories(analysis, side, groups, *, dimensions=(0
     all_points = np.concatenate([paths[label] for label in shown])
     lo, hi = all_points.min(axis=0), all_points.max(axis=0)
     padding = np.maximum(hi - lo, 0.1) * 0.12
-    with plt.rc_context({'font.size': font_size}):
+    if view_angles is not None and len(view_angles) != 2:
+        raise ValueError('view_angles must be (elevation, azimuth) in degrees.')
+    if line_width is None:
+        line_width = 1.8 if focus_window_s is None else 1.2
+    rc = {'font.size': font_size, **({'font.family': font_family} if font_family else {})}
+    with plt.rc_context(rc):
         fig = plt.figure(figsize=figsize)
         axes = []
         for col, (panel_title, labels) in enumerate(groups.items()):
             ax = fig.add_subplot(1, len(groups), col + 1,
                                 projection='3d' if len(dimensions) == 3 else None)
             axes.append(ax)
+            legend_handles = {}
             for label_index, label in enumerate(labels):
                 path = paths[label]
                 color = colors.get(label, f'C{fit["conditions"].index(label)}')
                 style = line_styles.get(label, '-')
-                ax.plot(*path.T, color=color, linewidth=1.8 if focus_window_s is None else 1.2,
-                        alpha=0.9, linestyle=style, label=legend_labels.get(label, str(label)))
+                text = legend_labels.get(label, str(label))
+                ax.plot(*path.T, color=color, linewidth=line_width,
+                        alpha=0.9, linestyle=style, label=text)
+                legend_handles.setdefault(text, Line2D([], [], color=color, lw=line_width * 1.3))
                 if focus.sum() >= 2:
                     ax.plot(*path[focus].T, color=color, linewidth=2.4, linestyle=style)
                 ax.scatter(*path[0], color=color, marker='o', s=30, edgecolor='black', linewidth=0.4)
@@ -148,23 +166,47 @@ def plot_pooled_population_trajectories(analysis, side, groups, *, dimensions=(0
             if len(dimensions) == 3:
                 ax.set_zlabel(axis_labels[2])
                 ax.set_zlim(lo[2] - padding[2], hi[2] + padding[2])
+                _style_clean_3d_axes(ax)
+                if view_angles is not None:
+                    ax.view_init(elev=view_angles[0], azim=view_angles[1])
             ax.set_title(panel_title)
-            ax.legend(loc=legend_loc or ('best' if len(dimensions) == 2 else 'upper left'),
-                      frameon=False, fontsize=font_size - 1 if legend_font_size is None else legend_font_size,
-                      ncols=legend_columns, bbox_to_anchor=legend_bbox_to_anchor)
+            legend_kwargs = dict(
+                loc=legend_loc or ('best' if len(dimensions) == 2 else 'upper left'),
+                frameon=False, fontsize=font_size - 1 if legend_font_size is None else legend_font_size,
+                ncols=legend_columns, bbox_to_anchor=legend_bbox_to_anchor)
+            if style_legend:
+                handles = [*legend_handles.values(), *[
+                    Line2D([], [], color='0.35', lw=line_width, linestyle=style)
+                    for style in style_legend.values()]]
+                ax.legend(handles, [*legend_handles, *style_legend], handlelength=2.6, **legend_kwargs)
+            else:
+                ax.legend(**legend_kwargs)
             if len(dimensions) == 2:
                 ax.spines[['top', 'right']].set_visible(False)
         emphasis = (f'; thicker path: {focus_window_s[0]:g}–{focus_window_s[1]:g} s'
                     if focus_window_s is not None else '')
-        fig.suptitle(f'{side.capitalize()} pooled means · {time_window_s[0]:g}–{time_window_s[1]:g} s · '
-                     f'{len(fit["neuron_metadata"])} neurons / {len(analysis["fish_ids"])} fish\n'
-                     f'{title or "Shared PCA"}; circle: start, square: end{emphasis}',
-                     fontsize=font_size + 1)
+        if suptitle is None:
+            suptitle = (f'{side.capitalize()} pooled means · {time_window_s[0]:g}–{time_window_s[1]:g} s · '
+                        f'{len(fit["neuron_metadata"])} neurons / {len(analysis["fish_ids"])} fish\n'
+                        f'{title or "Shared PCA"}; circle: start, square: end{emphasis}')
+        if suptitle:
+            fig.suptitle(suptitle, fontsize=font_size + 1)
         if len(dimensions) == 3:
-            fig.subplots_adjust(left=0.03, right=0.94, bottom=0.10, top=0.83, wspace=0.28)
+            fig.subplots_adjust(left=0.03, right=0.94, bottom=0.10, top=0.83 if suptitle else 0.95,
+                                wspace=0.28)
         else:
-            fig.tight_layout(rect=(0, 0, 1, 0.94))
+            fig.tight_layout(rect=(0, 0, 1, 0.94 if suptitle else 1))
     return dict(figure=fig, axes=np.asarray(axes))
+
+
+def _style_clean_3d_axes(ax):
+    """Give a 3D axes white panes, light gray edges and a faint grid."""
+    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+        axis.set_pane_color((1, 1, 1, 0))
+        axis.pane.set_edgecolor('0.8')
+        axis._axinfo['grid'].update(color='0.88', linewidth=0.5)
+        axis._axinfo['axisline']['color'] = '0.45'
+    ax.tick_params(colors='0.3', pad=1)
 
 
 def plot_control_distance_overlay(analysis, controls, stimuli_by_side, *, significance=None,

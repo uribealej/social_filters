@@ -183,6 +183,19 @@ class PopulationTrajectoryTests(unittest.TestCase):
         self.assertEqual(plotted['axes'][0].lines[1].get_linestyle(), '--')
         self.assertIn('Joint test basis', plotted['figure']._suptitle.get_text())
         plt.close(plotted['figure'])
+        keys = [('left', 'A'), ('left', 'B')]
+        plotted = plot_pooled_population_trajectories(result, 'left', {'': keys}, pca_fit=joint,
+            dimensions=(0, 1, 2), focus_window_s=None, time_window_s=(0, 5.5),
+            legend_labels={key: 'Shared name' for key in keys},  # Duplicate text -> one entry.
+            line_styles={('left', 'B'): '--'}, style_legend={'Left': '-', 'Right': '--'},
+            suptitle='', view_angles=(20, -60))
+        ax = plotted['axes'][0]
+        self.assertEqual(len(ax.lines), 2)
+        self.assertEqual([t.get_text() for t in ax.get_legend().get_texts()],
+                         ['Shared name', 'Left', 'Right'])
+        self.assertIsNone(plotted['figure']._suptitle)
+        self.assertEqual((ax.elev, ax.azim), (20, -60))
+        plt.close(plotted['figure'])
 
 
 if __name__ == '__main__':
