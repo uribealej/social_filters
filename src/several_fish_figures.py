@@ -160,11 +160,53 @@ def _phase_row_segments(display):
     return list(np.flatnonzero(np.diff(groups)) + 0.5), sorted(labels, key=lambda item: item[1])
 
 
+def _resolve_neuron_scale(scale, n_rows):
+    """Return the scale-bar length in neurons, or None when no bar is requested.
+
+    scale is None/False (no bar), 'auto' (largest 1/2/5 x 10^k <= 20% of rows)
+    or a positive int no larger than n_rows.
+    """
+    if scale is None or scale is False:
+        return None
+    if scale == "auto":
+        target = max(n_rows * 0.2, 1)
+        magnitude = 10 ** np.floor(np.log10(target))
+        return int(max(step * magnitude for step in (1, 2, 5) if step * magnitude <= target))
+    if isinstance(scale, bool) or not isinstance(scale, (int, np.integer)) or not 0 < scale <= n_rows:
+        raise ValueError(f"neuron_scale_bar must be None, 'auto' or an int in 1..{n_rows}; got {scale!r}.")
+    return int(scale)
+
+
+def _draw_neuron_scale_bar(ax, n_neurons, fontsize=None, offset_pt=-3.0, linewidth=1.0):
+    """Draw a vertical bar spanning n_neurons rows outside ax's left edge, labelled 'N neurons'.
+
+    Rows are in data units (one neuron per row). The bar starts at the visually
+    lowest row edge, so it works for normal and inverted y axes; call it after
+    any axis inversion. offset_pt is the bar's distance from the left spine in
+    points (negative = outside), so spacing does not depend on panel width.
+    The artists are unclipped so constrained/tight layout reserves their space.
+    """
+    from matplotlib.transforms import blended_transform_factory, offset_copy
+
+    base = blended_transform_factory(ax.transAxes, ax.transData)
+    bar_transform = offset_copy(base, fig=ax.figure, x=offset_pt, units="points")
+    text_transform = offset_copy(base, fig=ax.figure, x=offset_pt - 1.5, units="points")
+    bottom, top = ax.get_ylim()
+    end = bottom + np.sign(top - bottom) * n_neurons
+    ax.plot([0, 0], [bottom, end], transform=bar_transform, color="black",
+            linewidth=linewidth, solid_capstyle="butt", clip_on=False)
+    ax.text(0, bottom, f"{n_neurons} neurons", transform=text_transform,  # Starts at the bar base.
+            rotation=90, ha="right", va="bottom", fontsize=fontsize, clip_on=False)
+
+
 def plot_phase_recruitment_rasters(recruitment, side, figsize=(20, 9), show_row_labels=True,
                                    show_legend=True, legend_fontsize=8, show_colorbar=True,
                                    show_title=True, panel_fontsize=None, compact_layout=False,
                                    window_label=None, show_membership_strips=True,
-                                   show_group_lines=True, rows_top_down=False):
+                                   show_group_lines=True, rows_top_down=False,
+                                   neuron_scale_bar=None, panel_titles=None,
+                                   panel_title_colors=None, pre_xlabel=None, bout_xlabel=None,
+                                   share_bout_xlabel=False, colorbar_label=None):
     """One pooled preconditioning panel followed by control/condition bout panels.
 
     Grayscale is the fraction of selected trials with significant activity,
@@ -199,6 +241,20 @@ def plot_phase_recruitment_rasters(recruitment, side, figsize=(20, 9), show_row_
         rows_top_down (bool): True draws the first row of ``neuron_order`` at
             the top (rows, strips, group lines and row labels flip together).
             False keeps the original bottom-to-top order.
+        neuron_scale_bar (None, 'auto' or int): vertical scale bar of that many
+            neurons left of the first panel, replacing the 'Neurons' y label
+            when row labels are hidden. 'auto' picks 1/2/5 x 10^k <= 20% of rows.
+        panel_titles (dict or None): panel key ('preconditioning' or a
+            condition name) -> title; overrides the display's panel_titles.
+            Keys for panels not in this figure (e.g. the other side) are ignored.
+        panel_title_colors (dict or None): panel key -> title text colour
+            (same key rules; missing keys keep the default colour).
+        pre_xlabel / bout_xlabel (str or None): replace the default
+            preconditioning / bout-panel x labels.
+        share_bout_xlabel (bool): draw the bout x label once, centred under
+            all bout panels, instead of under every panel. The layout is then
+            frozen after the first draw so the saved file matches the display.
+        colorbar_label (str or None): replaces 'Significant-frame fraction'.
     """
     from matplotlib.colors import ListedColormap
     from matplotlib.patches import Patch
@@ -207,8 +263,14 @@ def plot_phase_recruitment_rasters(recruitment, side, figsize=(20, 9), show_row_
     conditions, order = display["conditions"], display["neuron_order"]
     if not len(order):
         raise ValueError(f"{side}: no neurons to display.")
+    scale = _resolve_neuron_scale(neuron_scale_bar, len(order))
     panels = ["preconditioning", *conditions]
-    titles = display.get("panel_titles", {})
+    titles = {**display.get("panel_titles", {}), **(panel_titles or {})}
+    title_colors = panel_title_colors or {}
+    if bout_xlabel is None:
+        bout_xlabel = "From bout onset (s)"
+    if pre_xlabel is None:
+        pre_xlabel = "From pre onset (s)" if compact_layout else "From preconditioning onset (s)"
     fig, axes = plt.subplots(1, len(panels), figsize=figsize, sharey=True,
         squeeze=False, layout="constrained")
     axes = axes[0]
@@ -227,14 +289,15 @@ def plot_phase_recruitment_rasters(recruitment, side, figsize=(20, 9), show_row_
             cmap = ListedColormap(["#eeeeee", "#4daf4a", "#777777"])
             limit = 2
             ax.set_title(titles.get(panel, "Preconditioning\nConditioned-stimulus mean"),
-                         fontsize=panel_fontsize or 9)
-            ax.set_xlabel("From pre onset (s)" if compact_layout else "From preconditioning onset (s)",
-                          fontsize=panel_fontsize or 8)
+                         fontsize=panel_fontsize or 9, **({"color": title_colors[panel]} if panel in title_colors else {}))
+            ax.set_xlabel(pre_xlabel, fontsize=panel_fontsize or 8)
         else:
             codes = display["membership_codes"][panel][order]
             cmap, limit = ListedColormap(colors), 4
-            ax.set_title(titles.get(panel, panel + " bout"), fontsize=panel_fontsize or 10)
-            ax.set_xlabel("From bout onset (s)", fontsize=panel_fontsize or 8)
+            ax.set_title(titles.get(panel, panel + " bout"), fontsize=panel_fontsize or 10,
+                         **({"color": title_colors[panel]} if panel in title_colors else {}))
+            # A short placeholder reserves the label height without widening panels.
+            ax.set_xlabel("(s)" if share_bout_xlabel else bout_xlabel, fontsize=panel_fontsize or 8)
         if show_membership_strips:
             strip = ax.inset_axes([0.973, 0, 0.027, 1])
             strip.imshow(codes[:, None], aspect="auto", origin="lower", interpolation="nearest",
@@ -262,11 +325,15 @@ def plot_phase_recruitment_rasters(recruitment, side, figsize=(20, 9), show_row_
                     color="#555555", linewidth=0.5, clip_on=False)
     else:
         axes[0].set_yticks([])
-        axes[0].set_ylabel("Neurons", fontsize=panel_fontsize)
+        axes[0].set_ylabel("" if scale else "Neurons", fontsize=panel_fontsize)
     if rows_top_down:
         axes[0].invert_yaxis()  # shared y: every panel flips together
+    if scale:
+        _draw_neuron_scale_bar(axes[0], scale, fontsize=panel_fontsize or 8,
+                               offset_pt=-40.0 if show_row_labels else -3.0)
     if show_colorbar:
-        fig.colorbar(im, ax=axes.tolist(), label="Significant-frame fraction", shrink=0.7, pad=0.015)
+        fig.colorbar(im, ax=axes.tolist(), label=colorbar_label or "Significant-frame fraction",
+                     shrink=0.7, pad=0.015)
     if show_legend:
         pre_label = display.get("pre_strip_label",
             f"Preconditioning-active in >= {recruitment.get('pre_active_fraction', np.nan):.0%} of presentations")
@@ -289,13 +356,31 @@ def plot_phase_recruitment_rasters(recruitment, side, figsize=(20, 9), show_row_
             f"{', '.join(map(str, display['repetitions']))}{window_text} | {len(order)} neurons\n"
             + description)
     fig.canvas.draw()
+    if share_bout_xlabel and len(axes) > 1:
+        _center_shared_xlabel(fig, axes[1:], bout_xlabel, panel_fontsize or 8)
     return fig, axes
+
+
+def _center_shared_xlabel(fig, label_axes, text, fontsize):
+    """Replace placeholder x labels on label_axes with one label centred beneath them.
+
+    Call after a draw so the layout engine has reserved the placeholder label
+    height. The layout is then frozen (layout engine 'none', colorbars kept),
+    so later draws and fixed-size saves keep the same axes positions.
+    """
+    renderer = fig.canvas.get_renderer()
+    box = label_axes[0].xaxis.label.get_window_extent(renderer).transformed(fig.transFigure.inverted())
+    fig.set_layout_engine("none")
+    for ax in label_axes:
+        ax.set_xlabel("")
+    left, right = label_axes[0].get_position().x0, label_axes[-1].get_position().x1
+    fig.text((left + right) / 2, box.y1, text, ha="center", va="top", fontsize=fontsize)
 
 
 def plot_phase_recruitment_decisions(recruitment, side, figsize=(14, 8), show_row_labels=True,
                                      show_title=True, compact_layout=False, panel_fontsize=None,
                                      window_label=None, show_group_lines=True,
-                                     rows_top_down=False):
+                                     rows_top_down=False, neuron_scale_bar=None):
     """Reuse the Exp 7 trace/decision diagnostic with strict 0/1 phase columns.
 
     Preconditioning decisions use the pooled trial fraction; bout decisions
@@ -316,6 +401,8 @@ def plot_phase_recruitment_decisions(recruitment, side, figsize=(14, 8), show_ro
     removes the dotted row-boundary lines (a reordered display has only its
     pre/rest boundary). rows_top_down=True draws the first row of
     ``neuron_order`` at the top, matching rasters drawn with the same option.
+    neuron_scale_bar (None, 'auto' or int) draws a vertical 'N neurons' bar left
+    of the trace panel, as in ``plot_phase_recruitment_rasters``.
     """
     from matplotlib.colors import ListedColormap
 
@@ -323,6 +410,7 @@ def plot_phase_recruitment_decisions(recruitment, side, figsize=(14, 8), show_ro
     keys =["preconditioning", *display["conditions"]]
     if not len(display["neuron_order"]):
         raise ValueError(f"{side}: no neurons to display.")
+    scale = _resolve_neuron_scale(neuron_scale_bar, len(display["neuron_order"]))
     blocks = [display["matrices"][key] for key in keys]
     labels = display.get("decision_labels", ["Preconditioning", *display["conditions"]])
     if compact_layout:
@@ -351,7 +439,10 @@ def plot_phase_recruitment_decisions(recruitment, side, figsize=(14, 8), show_ro
             ax.axhline(boundary, color="#555555", linestyle=":", linewidth=0.5)
     if not show_row_labels:
         axes[0].set_yticks([])
-        axes[0].set_ylabel("Neurons")
+        axes[0].set_ylabel("" if scale else "Neurons")
+    if scale:
+        _draw_neuron_scale_bar(axes[0], scale, fontsize=panel_fontsize or plt.rcParams["font.size"],
+                               offset_pt=-40.0 if show_row_labels else -3.0)
     if show_title:
         if "decision_title" in display:
             rule = display["decision_title"]
