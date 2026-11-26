@@ -1315,7 +1315,7 @@ def plot_all_fish_stimulus_figures(prepared, side_stimuli, z_limits=(0, 10),
                                    layouts=("raster", "mean", "combined"),
                                    mean_mode="equal_fish", show_fish_traces=True,
                                    proportional_widths=False, show_legend=True,
-                                   legend_fontsize=None):
+                                   legend_fontsize=None, combined_height_ratios=(3, 1.5)):
     """Redraw all side/layout variants from a previously sorted display.
 
     prepared is the unchanged build_stimulus_panel_display result; side_stimuli
@@ -1333,6 +1333,8 @@ def plot_all_fish_stimulus_figures(prepared, side_stimuli, z_limits=(0, 10),
     False preserves equal-width columns with shared x limits.
     show_legend/legend_fontsize control the phase legend (None keeps the
     axes-label font size); defaults preserve the existing figure.
+    combined_height_ratios sets relative (raster, mean trace) row heights in
+    the combined layout; the default (3, 1.5) keeps the existing proportions.
 
     Optional side_order_sources maps requested sides to cached
     build_left_right_active_overlap_diagnostics results. Reuse their exact
@@ -1385,7 +1387,7 @@ def plot_all_fish_stimulus_figures(prepared, side_stimuli, z_limits=(0, 10),
                 mean_ylim=mean_ylim, cmap=cmap, title=f"{side.capitalize()} stimuli",
                 mean_mode=mean_mode, show_fish_traces=show_fish_traces,
                 proportional_widths=proportional_widths, show_legend=show_legend,
-                legend_fontsize=legend_fontsize)
+                legend_fontsize=legend_fontsize, combined_height_ratios=combined_height_ratios)
     result = {"display": prepared, "figures": figures, "axes": axes}
     if side_order_sources is not None:
         result["side_displays"] = side_displays
@@ -1515,6 +1517,7 @@ def build_plot_all_fish_mean_zscore_traces(
     stimuli_colors,
     stimuli_linestyles,
     figsize=(7, 4.5),
+    legend_names=None,
 ):
     """Plot all-fish mean z-score traces in selected stimulus order.
 
@@ -1527,6 +1530,7 @@ def build_plot_all_fish_mean_zscore_traces(
         stimuli_colors (dict): Stimulus labels to line colors.
         stimuli_linestyles (dict): Stimulus labels to line styles.
         figsize (tuple): Matplotlib figure size in inches.
+        legend_names (dict, optional): Stimulus label -> legend text.
 
     Returns:
         dict: Mean traces, resolved stimulus IDs/labels, figure, axes, and colors.
@@ -1562,6 +1566,7 @@ def build_plot_all_fish_mean_zscore_traces(
         comment="all_stimuli",
         figsize=figsize,
         ylabel="Mean z-score",
+        legend_names=legend_names,
     )
     return {
         "mean_traces": mean_traces,
@@ -1726,10 +1731,87 @@ def plot_shared_control_auc(analysis, metric="normalized_auc", figsize=(85 / 25.
     return panels
 
 
+def _style_fish_and_mean(ax, fish_color, mean_color, fish_marker_size=None):
+    """Recolor anonymous fish dots and the Mean line; optionally resize fish dots."""
+    for line in ax.lines:
+        is_mean = line.get_label() == "Mean"
+        line.set_color(mean_color if is_mean else fish_color)
+        if fish_marker_size is not None and not is_mean:
+            line.set_markersize(fish_marker_size)
+
+
+def _p_value_stars(p_value):
+    """Return the conventional significance mark for one adjusted p-value."""
+    if not np.isfinite(p_value):
+        return ""
+    return "***" if p_value < 0.001 else "**" if p_value < 0.01 else "*" if p_value < 0.05 else "ns"
+
+
+def plot_shared_strength_vs_control(strength, figsize=(85 / 25.4, 55 / 25.4),
+                                    fish_color="#9AAF9F", mean_color="#385F73",
+                                    label_by_id=None, title="Shared-neuron Δ",
+                                    ylabel="Stimulus − control (z)", show_stats=True,
+                                    fish_marker_size=None):
+    """Plot per-fish stimulus-minus-control strength with Holm-adjusted marks.
+
+    Args:
+        strength (dict): test_shared_strength_vs_control output. Positive
+            values mean the stimulus drove the shared neurons more than control.
+        figsize (tuple): Final size in inches for each side's figure.
+        fish_color, mean_color (str): Anonymous fish dots and equal-fish mean.
+        label_by_id (dict or None): Optional stimulus ID -> x tick label;
+            None keeps the stored condition names. Order never changes.
+        title, ylabel (str): Panel title (side is prepended) and y-axis label.
+        show_stats (bool): Draw p_holm marks (*, **, ***, ns) above stimuli.
+        fish_marker_size (float or None): Fish dot size in points; None keeps 2.
+
+    Returns:
+        dict: side -> (Figure, Axes) with common y limits. Missing fish leave
+        gaps. No analysis, file writes or forced display are performed.
+    """
+    per_fish, stats = strength["per_fish"], strength["stats"]
+    finite = per_fish.loc[np.isfinite(per_fish["delta"]), "delta"].to_numpy()
+    low, high = (min(0, finite.min()), max(0, finite.max())) if finite.size else (-1, 1)
+    pad = max((high - low) * 0.12, 0.05)
+    top = high + pad * (2.6 if show_stats else 1)
+    panels = {}
+    for side, selection in strength["side_selections"].items():
+        ids = list(selection["stimulus_ids"])
+        labels = [label_by_id.get(sid, name) if label_by_id else name
+                  for sid, name in zip(ids, selection["condition_labels"])]
+        label_of = dict(zip(ids, labels))
+        table = per_fish.loc[per_fish.side.eq(side)].assign(
+            condition=lambda rows: rows.stimulus_id.map(label_of))
+        fig, ax = plt.subplots(figsize=figsize)
+        plot_diagnostics.plot_paired_fish_values(table, "delta", labels, strength["fish_ids"],
+            ax, ylabel, individual_style="anonymous_points")
+        _style_fish_and_mean(ax, fish_color, mean_color, fish_marker_size)
+        ax.axhline(0, color="0.6", linestyle="--", linewidth=0.45, zorder=0)
+        ax.set_ylim(low - pad, top)
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
+        if show_stats:
+            side_stats = stats.loc[stats.side.eq(side)].set_index("stimulus_id")
+            for x, sid in enumerate(ids):
+                mark = _p_value_stars(side_stats.at[sid, "p_holm"])
+                ax.text(x, high + pad * 1.3, mark, ha="center", va="bottom",
+                        fontsize=plt.rcParams["xtick.labelsize"], color="0.15")
+        ax.set_title(f"{side.capitalize()}: {title} vs {selection['control_label']}",
+                     loc="left", pad=3)
+        handles, legend_labels = ax.get_legend_handles_labels()
+        ax.legend(handles, legend_labels, loc="lower right", bbox_to_anchor=(1.0, 1.0),
+                  frameon=False, ncol=2, handlelength=1.2, handletextpad=0.4,
+                  columnspacing=0.9, borderaxespad=0.1)
+        fig.tight_layout(pad=0.4)
+        panels[side] = (fig, ax)
+    return panels
+
+
 def plot_recruitment_strength_summary(analysis, shared_auc, figsize=(85 / 25.4, 110 / 25.4),
                                       fish_color="#9AAF9F", mean_color="#385F73",
                                       side_stimuli=None, ylabels=None, show_legend=True,
-                                      legend_fontsize=None, show_title=True, title_suffix=None):
+                                      legend_fontsize=None, show_title=True, title_suffix=None,
+                                      control_stats=None, strength_vs_control=None,
+                                      fish_marker_size=None):
     """Stack population activity, recruitment and shared-neuron strength per side.
 
     Args:
@@ -1749,6 +1831,13 @@ def plot_recruitment_strength_summary(analysis, shared_auc, figsize=(85 / 25.4, 
         title_suffix (str or None): Optional second title line under the side
             title, e.g. the analysed repetitions 'trials 2, 3, 4 (>= 2/3)'.
             None (default) keeps the original '<Side> stimuli' title.
+        control_stats (DataFrame or None): test_recruitment_vs_control output;
+            draws p_holm marks (*, **, ***, ns) above stimuli in rows 1-2.
+        strength_vs_control (dict or None): test_shared_strength_vs_control
+            output for shared_auc. Row 3 then shows stimulus - control (positive
+            = stimulus stronger) with its p_holm marks; None keeps the original
+            control - stimulus row without marks.
+        fish_marker_size (float or None): Fish dot size in points; None keeps 2.
 
     Returns:
         dict: side -> (Figure, length-3 Axes array). Stimuli align by ID, with
@@ -1775,17 +1864,31 @@ def plot_recruitment_strength_summary(analysis, shared_auc, figsize=(85 / 25.4, 
              ("active_fraction", "Active fraction", "Recruitment"),
              ("mean_delta_normalized_auc", "Control − stimulus\nNormalized AUC (z-score)",
               "Shared-neuron strength")]
+    row_stats = [None, None, None]
+    if control_stats is not None:
+        row_stats[:2] = [control_stats.loc[control_stats.metric.eq(value)] for value, _, _ in specs[:2]]
+    if strength_vs_control is not None:
+        if strength_vs_control["side_selections"] is not shared_auc["side_selections"]:
+            raise ValueError("strength_vs_control must be computed from shared_auc.")
+        strength = strength_vs_control["per_fish"]
+        specs[2] = ("delta", "Stimulus − control (z)", "Shared-neuron Δ")
+        row_stats[2] = strength_vs_control["stats"]
     if ylabels is not None:
         if len(ylabels) != 3:
             raise ValueError("ylabels must contain three row labels.")
         specs = [(value, label, title) for (value, _, title), label in zip(specs, ylabels)]
-    limits = []
-    for table, (value, _, _) in zip((recruitment, recruitment, strength), specs):
+    limits, mark_heights = [], []
+    for row, (table, (value, _, _)) in enumerate(zip((recruitment, recruitment, strength), specs)):
         finite = table.loc[np.isfinite(table[value]), value].to_numpy()
         low, high = (min(0, finite.min()), max(0, finite.max())) if finite.size else (-1, 1)
-        pad = max((high - low) * 0.12, 0.1)
-        limits.append((low - pad, high + pad))
-    limits[1] = (-0.025, 1.025)
+        if row == 1:
+            low, high = 0.0, 1.0
+        pad = max((high - low) * 0.12, 0.1) if row != 1 else 0.025
+        stats_pad = (high - low) * 0.22 if row_stats[row] is not None else 0
+        limits.append((low - pad, high + pad + stats_pad))
+        mark_heights.append(high + pad * 0.5)
+    if row_stats[1] is None:
+        limits[1] = (-0.025, 1.025)
     panels = {}
     for side, selection in analysis["side_selections"].items():
         shared_selection = shared_auc["side_selections"][side]
@@ -1807,14 +1910,19 @@ def plot_recruitment_strength_summary(analysis, shared_auc, figsize=(85 / 25.4, 
             ax = axes[row]
             plot_diagnostics.plot_paired_fish_values(table, value, order,
                 analysis["fish_ids"], ax, ylabel, individual_style="anonymous_points")
-            for line in ax.lines:
-                line.set_color(mean_color if line.get_label() == "Mean" else fish_color)
+            _style_fish_and_mean(ax, fish_color, mean_color, fish_marker_size)
             ax.set_title(title, loc="left", pad=3)
             ax.set_ylim(*limits[row])
             ax.yaxis.set_major_locator(MaxNLocator(nbins=3))
             ax.tick_params(axis="x", which="both", bottom=row == 2, labelbottom=row == 2)
             ax.axhline(0, color="0.7", linestyle="--" if row == 2 else "-",
                        linewidth=0.45, zorder=0)
+            if row_stats[row] is not None:
+                p_holm = row_stats[row].loc[row_stats[row].side.eq(side)].set_index("stimulus_id")["p_holm"]
+                for x, sid in enumerate(ids):
+                    if sid in p_holm.index:
+                        ax.text(x, mark_heights[row], _p_value_stars(p_holm[sid]), ha="center",
+                                va="bottom", color="0.15", fontsize=plt.rcParams["xtick.labelsize"])
         control_index = ids.index(control)
         axes[-1].text(control_index, 0.06, "n/a", transform=axes[-1].get_xaxis_transform(),
                       ha="center", va="bottom", color="0.5", fontsize=plt.rcParams["xtick.labelsize"])

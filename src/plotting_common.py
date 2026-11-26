@@ -34,6 +34,35 @@ def save_publication_figure(figure, output_stem, formats=("pdf", "svg", "png"), 
     return paths
 
 
+def save_figure_set(figures, output_dir, prefix, save, formats=("svg",), dpi=600, tag=""):
+    """Optionally export figures as <output_dir>/<prefix>_<name>[_<tag>].<fmt>.
+
+    Args:
+        figures (dict): name (e.g. side) -> Figure or (Figure, axes) tuple.
+        output_dir (str or Path): Destination folder; created when saving.
+        prefix (str): Shared file-name start, e.g. 'exp07_summary_stats'.
+        save (bool): False writes nothing and returns an empty list.
+        formats (sequence), dpi (int): Passed to save_publication_figure.
+        tag (str): Optional version label appended to every name, e.g.
+            'poster' -> prefix_left_poster.svg; '' keeps the plain names.
+
+    Returns:
+        list[Path]: Written files in figure order. Figures are not modified.
+    """
+    if not save:
+        return []
+    tag = str(tag).strip()
+    if any(char in tag for char in '\\/:*?"<>|'):
+        raise ValueError(f"tag contains characters not allowed in file names: {tag!r}")
+    ending = f"_{tag}" if tag else ""
+    paths = []
+    for name, figure in figures.items():
+        figure = figure[0] if isinstance(figure, tuple) else figure
+        paths += save_publication_figure(figure, Path(output_dir) / f"{prefix}_{name}{ending}",
+                                         formats=formats, dpi=dpi)
+    return paths
+
+
 def _natural_sort_key(value):
     return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", value)]
 

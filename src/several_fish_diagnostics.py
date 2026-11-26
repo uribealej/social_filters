@@ -2071,6 +2071,103 @@ def build_shared_control_auc_analysis(all_fish_data, fish_ids, overlap_results,
                        "shared_auc_windows": pd.DataFrame(windows)}}
 
 
+def test_shared_strength_vs_control(shared_auc, metric="normalized_auc"):
+    """Test stimulus-minus-control strength in shared neurons across fish.
+
+    Args:
+        shared_auc (dict): build_shared_control_auc_analysis output. Its stored
+            control-minus-stimulus fish means are sign-flipped, not recomputed.
+        metric (str): normalized_auc (z-score) or raw_auc (z-score s).
+
+    Returns:
+        dict: per_fish (one row per fish/side/stimulus with delta =
+        stimulus - control; positive means stimulus stronger) and stats (one
+        row per side/stimulus: n_fish, mean, sem, t, p, Holm-adjusted p_holm).
+        Each test is a two-sided one-sample t-test of finite fish deltas
+        against 0, i.e. a paired t-test of fish-mean stimulus vs control
+        responses. Holm correction runs across comparisons within each side.
+        Fewer than two finite fish leave t/p undefined. Inputs are not mutated.
+    """
+    from scipy.stats import ttest_1samp
+    from src.static_flicker_analysis import _holm_adjust
+
+    if metric not in {"raw_auc", "normalized_auc"}:
+        raise ValueError("metric must be raw_auc or normalized_auc.")
+    source = shared_auc["tables"]["shared_auc_per_fish"]
+    per_fish = source[["fish_id", "side", "stimulus_id", "condition", "control_id",
+                       "control", "n_shared", "n_finite_pairs"]].copy()
+    per_fish["delta"] = -source[f"mean_delta_{metric}"]
+    rows = []
+    for side, selection in shared_auc["side_selections"].items():
+        side_rows = []
+        for sid, label in zip(selection["stimulus_ids"], selection["condition_labels"]):
+            values = per_fish.loc[per_fish.side.eq(side) & per_fish.stimulus_id.eq(sid), "delta"]
+            values = values[np.isfinite(values)].to_numpy(dtype=float)
+            n = values.size
+            t_value, p_value = (ttest_1samp(values, 0.0) if n >= 2 else (np.nan, np.nan))
+            side_rows.append({"side": side, "stimulus_id": sid, "condition": label,
+                              "control": selection["control_label"], "n_fish": n,
+                              "mean": values.mean() if n else np.nan,
+                              "sem": values.std(ddof=1) / np.sqrt(n) if n >= 2 else np.nan,
+                              "t": float(t_value), "p": float(p_value)})
+        side_table = pd.DataFrame(side_rows)
+        side_table["p_holm"] = _holm_adjust(side_table["p"].to_numpy())
+        rows.append(side_table)
+    return {"metric": metric, "fish_ids": list(shared_auc["fish_ids"]),
+            "side_selections": shared_auc["side_selections"],
+            "per_fish": per_fish, "stats": pd.concat(rows, ignore_index=True)}
+
+
+def test_recruitment_vs_control(analysis, metrics=("mean_normalized_auc", "active_fraction")):
+    """Paired t-test of each stimulus against its side's control across fish.
+
+    Args:
+        analysis (dict): build_recruitment_containment_analysis output; uses its
+            recruitment table (one row per fish/side/stimulus) and control groups.
+        metrics (sequence): Recruitment-table columns to test, e.g.
+            mean_normalized_auc (z-score) and active_fraction (0-1).
+
+    Returns:
+        DataFrame: one row per side/metric/non-control stimulus with n_fish
+        (fish finite for both), mean_control, mean_stimulus, mean_diff
+        (stimulus - control), t, two-sided p and p_holm. Holm correction runs
+        across stimuli within each side and metric. Fewer than two paired fish
+        leave t/p undefined. Inputs are not mutated.
+    """
+    from scipy.stats import ttest_rel
+    from src.static_flicker_analysis import _holm_adjust
+
+    table = analysis["tables"]["recruitment"]
+    missing = set(metrics) - set(table.columns)
+    if missing:
+        raise ValueError(f"Unknown recruitment metrics: {sorted(missing)}.")
+    blocks = []
+    for side, selection in analysis["side_selections"].items():
+        (control,) = selection["groups"]["control"]
+        side_table = table.loc[table.side.eq(side)].set_index(["stimulus_id", "fish_id"])
+        labels = dict(zip(selection["stimulus_ids"], analysis["condition_labels"]))
+        for metric in metrics:
+            values = side_table[metric].unstack("fish_id").reindex(columns=analysis["fish_ids"])
+            rows = []
+            for sid in selection["stimulus_ids"]:
+                if sid == control:
+                    continue
+                pair = values.loc[[control, sid]].to_numpy(dtype=float)
+                pair = pair[:, np.isfinite(pair).all(axis=0)]
+                n = pair.shape[1]
+                t_value, p_value = ttest_rel(pair[1], pair[0]) if n >= 2 else (np.nan, np.nan)
+                rows.append({"side": side, "metric": metric, "stimulus_id": sid,
+                             "condition": labels[sid], "control_id": control, "n_fish": n,
+                             "mean_control": pair[0].mean() if n else np.nan,
+                             "mean_stimulus": pair[1].mean() if n else np.nan,
+                             "mean_diff": (pair[1] - pair[0]).mean() if n else np.nan,
+                             "t": float(t_value), "p": float(p_value)})
+            block = pd.DataFrame(rows)
+            block["p_holm"] = _holm_adjust(block["p"].to_numpy())
+            blocks.append(block)
+    return pd.concat(blocks, ignore_index=True)
+
+
 def build_all_fish_raster_inputs(
     all_fish_data, fish_ids, stim_order, reference_fish, timing, raster_settings,
 ):

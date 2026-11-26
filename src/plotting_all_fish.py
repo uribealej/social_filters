@@ -39,12 +39,16 @@ def plot_stimulus_means(
         comment="all_stimuli",  # for saving
         figsize=(7, 4.5),
         ylabel="ΔF/F",
+        legend_names: dict | None = None,
 ):
     """
     Plots mean ± SEM per stimulus.
     Styles are looked up by stimulus *name* in `stimuli_colors` and `stimuli_linestyles`.
     Set ``ylabel`` to the units of the supplied traces (default: ΔF/F).
+    Optional ``legend_names`` maps stimulus name -> legend text; unmapped names
+    are shown unchanged. Style lookup and returned colors keep stimulus names.
     """
+    legend_names = legend_names or {}
     # defaults if not provided
     if stimuli_colors is None:     stimuli_colors = {}
     if stimuli_linestyles is None: stimuli_linestyles = {}
@@ -81,7 +85,7 @@ def plot_stimulus_means(
         color = stimuli_colors.get(name, None)  # None → mpl default
         ls = stimuli_linestyles.get(name, "-")  # default solid
 
-        (line,) = ax.plot(t, trace_mean, label=name, color=color, linestyle=ls)
+        (line,) = ax.plot(t, trace_mean, label=legend_names.get(name, name), color=color, linestyle=ls)
         color_by_stim[name] = line.get_color()
 
         if show_sem:
@@ -241,7 +245,8 @@ def plot_stimulus_response_panels(display, stimulus_ids=None, layout="combined",
                                   figsize=(12, 5), z_limits=(0, 10), mean_ylim=None,
                                   cmap="Greys", title="", mean_mode="equal_fish",
                                   show_fish_traces=True, proportional_widths=False,
-                                  show_legend=True, legend_fontsize=None):
+                                  show_legend=True, legend_fontsize=None,
+                                  combined_height_ratios=(3, 1.5)):
     """Plot independent trial-mean stimulus columns with one shared neuron order.
 
     Args:
@@ -268,6 +273,8 @@ def plot_stimulus_response_panels(display, stimulus_ids=None, layout="combined",
         show_legend (bool): Draw the phase legend (default True).
         legend_fontsize (float or None): Phase legend font size; None keeps
             the rc axes-label size.
+        combined_height_ratios (tuple): Relative (raster, mean trace) row
+            heights for the combined layout; default (3, 1.5).
 
     Returns:
         tuple: Figure and a 2D axes array (rows, conditions). No saving/showing.
@@ -289,7 +296,10 @@ def plot_stimulus_response_panels(display, stimulus_ids=None, layout="combined",
     nrows = 2 if layout == "combined" else 1
     dt = 1 / display["fps_2p"]
     bounds = _panel_time_bounds(display, ids)
-    gridspec = {"height_ratios": [3, 1.5]} if nrows == 2 else {}
+    combined_height_ratios = [float(value) for value in combined_height_ratios]
+    if len(combined_height_ratios) != 2 or min(combined_height_ratios) <= 0:
+        raise ValueError("combined_height_ratios must contain two positive values.")
+    gridspec = {"height_ratios": combined_height_ratios} if nrows == 2 else {}
     if proportional_widths:
         gridspec["width_ratios"] = _panel_width_ratios(bounds, ids)
     fig, axes = plt.subplots(nrows, len(ids), figsize=figsize,
