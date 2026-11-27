@@ -14,7 +14,7 @@ Goal: per experiment, place the neurons the analysis notebooks normally plot (th
 filtered/kept neurons) in the common reference brain `ref_L433_f02` and colour them
 by labels the notebooks already compute.
 
-**Done 2026-11-27 (uncommitted):** `src/reference_space.py` (positions, activity
+**Done 2026-11-27 (commit c9346d3):** `src/reference_space.py` (positions, activity
 columns, axis profiles, NRRD reader), `src/plotting_reference_space.py` (maps, profiles,
 3D, per-fish), tests in `tests/analysis/test_reference_space.py`, and the template
 `notebooks/calcium/exp_01_flickering/03_reference_space_maps.ipynb` (labels = notebook 01
@@ -40,7 +40,7 @@ Exp 1 L433_f02's canonical merged map is stale (1773 rows vs 1984 columns); the 
 timestamped map is correct, so always use the loaded bundle's `dFoF_merged_map`.
 
 **Part A is done (2026-11-27), in the other repo** `calcium-imaging-pipeline`, branch
-`add-roi-positions-in-reference` (uncommitted when this note was written). It wrote,
+`add-roi-positions-in-reference` (pushed, commit a924df2). It wrote,
 per registered fish, every suite2p ROI's centre in the reference brain:
 `Lab/Data/2p/<folder>/02_reg/08_2pa-ref/roi_positions/ref_L433_f02/<fish_id>_roi_positions_in_ref.csv`
 (+ `_metadata.json`). Columns: `fish_id`, `plane` (int), `suite2p_index`, `is_cell`,
