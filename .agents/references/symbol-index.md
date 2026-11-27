@@ -359,6 +359,7 @@ Supported compatibility facade: S08 moved figure construction into the `src.plot
 
 ### `src/plotting_common.py`
 - `save_publication_figure` - export PDF/SVG/PNG at the configured physical canvas size, preserving editable vector text and explicit raster DPI.
+- `save_figure_set` - optionally export a dict of figures as `<prefix>_<name>[_<tag>].<fmt>`; `save=False` writes nothing, `tag` (e.g. `'poster'`) marks an alternative version.
 - `list_stimulus_names` - discover stimulus names from trajectory files.
 - `build_stimulus_style_maps` - build stimulus color and linestyle dictionaries.
 
@@ -407,6 +408,37 @@ Supported compatibility facade: S08 moved figure construction into the `src.plot
 
 ### `src/plotting_bout_position.py`
 - `plot_bout_flicker_position_cell06_style` - render the matched bout/flicker Cell 06-style figure.
+
+### `src/reference_space.py`
+- `load_cohort_kept_neuron_positions` - reference-brain positions (µm) of every kept neuron in pooled fish → kept order, joined through the loader's validated merged map (`plane`, `filtered_roi_index`) to the registration pipeline's `<fish>_roi_positions_in_ref.csv`; raises on any unmatched kept neuron.
+- `build_kept_neuron_positions` - the same join for one fish (pure).
+- `add_activity_columns` - add one bool column per stimulus from per-fish active matrices whose rows follow kept order.
+- `build_axis_profiles` - Gaussian-smoothed per-label density (unit area) and fraction-of-kept profiles along reference x, y, z or, with `axis_columns=FRAME_COLUMNS`, brain axes ml, ap, z.
+- `FRAME_COLUMNS` - brain-axis column names: `ml_um` (right +, 0 = midline), `ap_um` (anterior +), `z_ref_um`.
+- `midline_frame` - brain axes from hand-picked anterior/posterior midline points and a left-hemisphere point (reference x, y µm).
+- `add_midline_coordinates` - add `ap_um`, `ml_um` and `hemisphere` (NaN without a position).
+- `mirror_frame_left_right` - reverse the medio-lateral axis of a frame for a left-right mirrored image (hemispheres swap, ap unchanged).
+- `save_midline_points` - write the reference brain's clicked midline points as JSON (previous file kept as a dated backup).
+- `load_midline_points` - read them back, checking the reference name.
+- `resample_reference_to_frame` - reference anatomy rotated onto the brain axes, shape (z, ap, ml), with coordinate vectors.
+- `exclusive_label_category` - the single label a neuron is active for, `"multiple"`, or NaN.
+- `add_sparseness_columns` - join `build_lifetime_sparseness_summary` rows (sparseness, preferred stimulus, max response) to kept neurons by fish and merged column.
+- `add_selective_columns` - bool `<label>_selective`: sparseness above a strict threshold, preferred = label, optionally active for it.
+- `hemisphere_summary` - per fish × hemisphere × label kept/active counts and fraction.
+- `read_nrrd_volume` - read a raw/gzip 3D NRRD as a (z, y, x) array plus x, y, z spacing and origin, without ITK.
+
+### `src/plotting_reference_space.py`
+All maps use the brain axes: `top` (fish's left on the left, anterior up), `front` (ml × depth), `side` (ap × depth).
+- `frame_limits_um` - per-axis bounding box of placed neurons plus a margin.
+- `plot_stimulus_maps` - label columns × view rows of labelled neurons over all kept neurons on the resampled reference.
+- `plot_category_maps` - several labels merged per panel (e.g. FL1-FL3), neurons coloured by `exclusive_label_category`.
+- `plot_axis_profiles` - density or fraction-of-kept profiles along each axis, one row per label group.
+- `plot_maps_with_marginals` - several labels in one map per view with density/fraction curves along the map edges (ml above, ap/depth on the right).
+- `plot_hemisphere_fractions` - per-label left/right-hemisphere fractions: equal-fish mean bars and paired fish dots.
+- `plot_neurons_3d` - one 3D panel per label in brain axes.
+- `plot_stimulus_maps_by_fish` - fish rows × label columns of one view, with active/kept counts.
+- `pick_midline_points` - click anterior, posterior and left-hemisphere points on the reference top view in an interactive window (`%matplotlib tk`).
+- `plot_midline_calibration` - unrotated reference with µm grid, the hand-picked midline, anterior arrow, left marker and hemisphere-coloured neurons.
 
 ### `src/plotting_static_flicker.py`
 - `plot_static_flicker_classification_raster` - render independent left/right category-ordered rasters.
