@@ -100,6 +100,7 @@
     ],
     "symbols": [
       "src.data_loading.load_2p_experiment",
+      "src.data_loading.resolve_lab_root",
       "src.lme_feature_decomposition.build_lme_response_table",
       "src.lme_feature_decomposition.fit_lme_models",
       "src.lme_feature_decomposition.summarize_lme_model_results",
@@ -387,6 +388,7 @@
     "symbols": [
       "src.active_neuron_analysis.build_active_neuron_matrices_all_fish",
       "src.data_loading.load_and_align_2p_experiment",
+      "src.data_loading.resolve_lab_root",
       "src.motion_metrics.compute_motion_delta_integrals",
       "src.motion_metrics.compute_motion_delta_peaks",
       "src.multifish_matrices.build_matrix_all_fish",
@@ -417,10 +419,12 @@
   },
   "notebooks/calcium/shared/Significant_traces_all_neurons.ipynb": {
     "imports": [
+      "src.data_loading.resolve_lab_root",
       "src.plotting_single_fish.raster_with_stimuli",
       "src.significant_trace_detection.compute_noise_model_romano_fast_modular"
     ],
     "symbols": [
+      "src.data_loading.resolve_lab_root",
       "src.plotting_single_fish.raster_with_stimuli",
       "src.significant_trace_detection.compute_noise_model_romano_fast_modular"
     ],
