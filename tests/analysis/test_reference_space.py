@@ -13,6 +13,7 @@ from src.reference_space import (
     add_activity_columns,
     add_midline_coordinates,
     add_selective_columns,
+    add_shared_selective_groups,
     add_sparseness_columns,
     build_axis_profiles,
     build_kept_neuron_positions,
@@ -25,6 +26,7 @@ from src.reference_space import (
     resample_reference_to_frame,
     save_midline_points,
     smoothed_axis_profile,
+    summarize_shared_selective_groups,
 )
 
 
@@ -198,6 +200,56 @@ class SparsenessColumnTests(unittest.TestCase):
                                 "preferred_stimulus": ["FL1"], "max_response": [1.0]})
         with self.assertRaises(ValueError):
             add_sparseness_columns(self._table(), summary, "left")
+
+
+class SharedSelectiveGroupTests(unittest.TestCase):
+    @staticmethod
+    def _table():
+        """Rows: shared (4/4), shared but sparse, selective B2, partial 3/4, partial 1/4 (low sparseness), silent."""
+        return pd.DataFrame({
+            "B1": [True, True, False, True, True, False],
+            "B2": [True, True, True, True, False, False],
+            "B3": [True, True, False, True, False, False],
+            "B4": [True, True, False, False, False, False],
+            "s_sparseness": [0.1, 0.9, 0.8, 0.3, 0.5, 0.95],
+            "s_preferred": ["B1", "B1", "B2", "B3", "B1", "B4"],
+        })
+
+    def test_groups(self):
+        grouped = add_shared_selective_groups(self._table(), "s", ["B1", "B2", "B3", "B4"], 4, 0.7)
+        self.assertEqual(grouped["s_n_active"].tolist(), [4, 4, 1, 3, 1, 0])
+        self.assertEqual(grouped["s_shared"].tolist(), [True, True, False, False, False, False])
+        self.assertFalse(grouped["B1_selective"].any())  # the sparse shared neuron stays shared
+        self.assertEqual(grouped["B2_selective"].tolist(), [False, False, True, False, False, False])
+        self.assertFalse(grouped["B4_selective"].any())  # silent neuron: not active for B4
+        self.assertEqual(grouped["s_group"].tolist()[:5], ["shared", "shared", "B2", "partial", "partial"])
+        self.assertTrue(pd.isna(grouped["s_group"].iloc[5]))
+        self.assertEqual(grouped["s_partial_active"].tolist()[3:5], ["3 of 4", "1 of 4"])
+
+    def test_three_of_four_join_shared(self):
+        grouped = add_shared_selective_groups(self._table(), "s", ["B1", "B2", "B3", "B4"], 3, 0.7)
+        self.assertEqual(grouped["s_shared"].tolist(), [True, True, False, True, False, False])
+        self.assertEqual(int(grouped["s_partial"].sum()), 1)
+
+    def test_selective_without_activity(self):
+        grouped = add_shared_selective_groups(self._table(), "s", ["B1", "B2", "B3", "B4"], 4, 0.7, require_active=False)
+        self.assertTrue(grouped["B4_selective"].iloc[5])
+        self.assertEqual(grouped["s_group"].iloc[5], "B4")
+
+    def test_none_means_all_labels(self):
+        explicit = add_shared_selective_groups(self._table(), "s", ["B1", "B2", "B3", "B4"], 4, 0.7)
+        default = add_shared_selective_groups(self._table(), "s", ["B1", "B2", "B3", "B4"], None, 0.7)
+        pd.testing.assert_frame_equal(explicit, default)
+
+    def test_group_summary(self):
+        grouped = add_shared_selective_groups(self._table(), "s", ["B1", "B2", "B3", "B4"], 4, 0.7)
+        counts = summarize_shared_selective_groups(grouped, "s", ["B1", "B2", "B3", "B4"])
+        self.assertEqual(counts.to_dict(), {"shared": 2, "B1": 0, "B2": 1, "B3": 0, "B4": 0, "selective": 1,
+                                            "1 of 4": 1, "2 of 4": 0, "3 of 4": 1})
+
+    def test_invalid_shared_count(self):
+        with self.assertRaises(ValueError):
+            add_shared_selective_groups(self._table(), "s", ["B1", "B2"], 3, 0.7)
 
 
 class CategoryAndHemisphereTests(unittest.TestCase):

@@ -2327,10 +2327,53 @@ def build_stimulus_panel_display(all_fish_data, fish_ids, stim_order, reference_
     }
 
 
+SPARSENESS_RESPONSE_METHODS = ("mean", "median", "active_only", "mean_x_reliability")
+
+
+def build_activity_response_weights(active_matrices, active_counts, fish_ids, stimulus_ids, n_reps, method):
+    """Per-neuron, per-stimulus weights that make a response depend on its activity decision.
+
+    Args:
+        active_matrices (dict): Fish ID to kept-neuron by stimulus 0/1 decisions
+            (``build_active_neuron_matrices_all_fish``), columns = stimulus IDs.
+        active_counts (dict): Fish ID to the matching counts of responsive repetitions.
+        fish_ids (sequence): Fish IDs in pooled row order.
+        stimulus_ids (sequence): Stimulus IDs in response-column order.
+        n_reps (int): Repetitions per stimulus.
+        method (str): ``"active_only"`` (weight 1 if the neuron is active for the
+            stimulus, else 0) or ``"mean_x_reliability"`` (responsive repetitions / ``n_reps``).
+
+    Returns:
+        ndarray: Weights, shape (pooled kept neurons, stimuli), fish then kept order.
+    """
+    if method not in ("active_only", "mean_x_reliability"):
+        raise ValueError(f"Unknown weighting method {method!r}.")
+    if n_reps < 1:
+        raise ValueError("n_reps must be >= 1.")
+    source = active_matrices if method == "active_only" else active_counts
+    weights = np.vstack([source[fid].loc[:, list(stimulus_ids)].to_numpy(dtype=float) for fid in fish_ids])
+    if method == "mean_x_reliability":
+        weights = weights / float(n_reps)
+    return weights
+
+
 def build_lifetime_sparseness_summary(
     all_fish_data, fish_ids, reference_fish, timing, selected_stimuli,
+    response_method="mean", active_settings=None,
 ):
     """Prepare pooled lifetime-sparseness rows for selected stimuli.
+
+    Each neuron's response to a stimulus is its z-score AUC in the response
+    window, combined over repetitions according to ``response_method``:
+
+    - ``"mean"``: mean over repetitions (default; the historical behaviour).
+    - ``"median"``: median over repetitions (one outlier repetition is ignored).
+    - ``"active_only"``: mean, set to 0 for stimuli the neuron is not active for.
+    - ``"mean_x_reliability"``: mean x (responsive repetitions / repetitions).
+
+    The two activity-based methods use ``build_active_neuron_matrices_all_fish``
+    with ``active_settings``; a repetition is responsive when it passes the
+    significant-frame fraction and epoch rules.
 
     Args:
         all_fish_data (dict): Fish ID to aligned trace bundles.
@@ -2338,10 +2381,21 @@ def build_lifetime_sparseness_summary(
         reference_fish (dict): Stimulus map and reference traces.
         timing (dict): Imaging frame rate and prestimulus duration.
         selected_stimuli (sequence): Stimulus IDs or names in desired order.
+        response_method (str): One of ``SPARSENESS_RESPONSE_METHODS``.
+        active_settings (dict or None): Activity rules passed to
+            ``build_active_neuron_matrices_all_fish`` (``motion_onset_s``,
+            ``active_fraction_threshold``, ``min_epoch_s``, ``min_active_reps``,
+            ``expected_reps``, ...); required by the activity-based methods.
 
     Returns:
         dict: Resolved stimulus selection and pooled per-neuron metric table.
+
+    Raises:
+        ValueError: For an unknown method, or an activity-based method without
+            ``active_settings`` or with unequal repetition counts.
     """
+    if response_method not in SPARSENESS_RESPONSE_METHODS:
+        raise ValueError(f"response_method must be one of {SPARSENESS_RESPONSE_METHODS}, got {response_method!r}.")
     selection = resolve_selected_stimuli(
         selected_stimuli,
         stimuli_id_map=reference_fish["stimuli_id_map"],
@@ -2353,8 +2407,25 @@ def build_lifetime_sparseness_summary(
         selected_stimuli=selection["stimulus_labels"],
         fps_2p=timing["fps_2p"],
         t_pre_s=timing["t_pre_s"],
+        rep_statistic="median" if response_method == "median" else "mean",
     )
     response_matrix = response_results["pooled_response_matrix"]
+    if response_method in ("active_only", "mean_x_reliability"):
+        if active_settings is None:
+            raise ValueError(f"response_method {response_method!r} requires active_settings.")
+        active_matrices, active_counts = build_active_neuron_matrices_all_fish(
+            all_fish_data, fish_ids, stim_order=selection["stimulus_ids"], fps_2p=timing["fps_2p"],
+            t_pre_s=timing["t_pre_s"], return_counts=True, **active_settings)
+        rep_counts = {np.asarray(all_fish_data[fid]["trial_aligned_traces_raster"][
+            stim if stim in all_fish_data[fid]["trial_aligned_traces_raster"] else str(stim)]).shape[2]
+            for fid in fish_ids for stim in selection["stimulus_ids"]}
+        if len(rep_counts) != 1:
+            raise ValueError(f"Stimuli have different repetition counts {sorted(rep_counts)}.")
+        weights = build_activity_response_weights(
+            active_matrices, active_counts, fish_ids, selection["stimulus_ids"], rep_counts.pop(), response_method)
+        if weights.shape != response_matrix.shape:
+            raise ValueError(f"Activity weights {weights.shape} do not match responses {response_matrix.shape}.")
+        response_matrix = response_matrix * weights
     metric_rows = [
         compute_stimulus_selectivity_metrics(
             row.to_numpy(dtype=float),
@@ -2711,7 +2782,7 @@ def build_left_right_active_overlap_diagnostics(
     all_fish_data, fish_ids, reference_fish, timing, side_stimuli,
     active_fraction_threshold=0.10, min_epoch_s=1.0, min_active_reps=2,
     expected_reps=4, require_expected_reps=True, motion_onset_s=8.0,
-    tau_s=6.0, motion_duration_key="motion_sec",
+    tau_s=6.0, motion_duration_key="motion_sec", require_positive_response=False,
 ):
     """Prepare both Cell 06 diagnostics and their exact row orders once.
 
@@ -2723,6 +2794,8 @@ def build_left_right_active_overlap_diagnostics(
     neuron_id (within retained rows) and source_neuron_index. The latter makes
     reuse in z-score panels checkable against their retained source identities.
     Missing kept_neuron_indices implies the original raster row indices.
+    ``require_positive_response`` is passed to ``build_active_neuron_matrices_all_fish``
+    (active also needs a positive mean z-score response).
     No plotting, saving or printing; inputs remain unchanged.
     """
     expected_sides = {"left", "right"}
@@ -2754,6 +2827,7 @@ def build_left_right_active_overlap_diagnostics(
         require_expected_reps=require_expected_reps,
         tau_s=tau_s,
         motion_duration_key=motion_duration_key,
+        require_positive_response=require_positive_response,
     )
 
     source_rows = []

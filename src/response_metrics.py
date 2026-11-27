@@ -176,9 +176,10 @@ def compute_trial_mean_response_metrics(
         "response_start_frame": pre_frames,
     }
 
-def compute_zscore_response_auc(trial_aligned_trace, frame_indices, time_s=None, fps_2p=None):
+def compute_zscore_response_auc(trial_aligned_trace, frame_indices, time_s=None, fps_2p=None,
+                                rep_statistic="mean"):
     """
-    Compute mean per-neuron z-score AUC across repetitions for one stimulus.
+    Compute per-neuron z-score AUC, combined across repetitions, for one stimulus.
 
     Parameters
     ----------
@@ -191,12 +192,18 @@ def compute_zscore_response_auc(trial_aligned_trace, frame_indices, time_s=None,
         times. Otherwise ``fps_2p`` supplies a constant frame interval.
     fps_2p : float, optional
         Frame rate used when ``time_s`` is not provided.
+    rep_statistic : {"mean", "median"}
+        How the per-repetition AUCs are combined. ``"median"`` ignores a
+        single outlier repetition (with 4 repetitions it is the mean of the
+        two middle values).
 
     Returns
     -------
     np.ndarray
-        One mean AUC response per neuron.
+        One AUC response per neuron (NaN repetitions ignored).
     """
+    if rep_statistic not in ("mean", "median"):
+        raise ValueError(f"rep_statistic must be 'mean' or 'median', got {rep_statistic!r}.")
     arr = np.asarray(trial_aligned_trace, dtype=float)
     if arr.ndim != 3:
         raise ValueError(
@@ -239,6 +246,8 @@ def compute_zscore_response_auc(trial_aligned_trace, frame_indices, time_s=None,
         else:
             auc_by_rep = trapz(response, dx=1.0 / float(fps_2p), axis=1)
 
+    if rep_statistic == "median":
+        return np.nanmedian(auc_by_rep, axis=1)
     return np.nanmean(auc_by_rep, axis=1)
 
 def compute_trial_auc_by_neuron(trial_aligned_trace, frame_indices, time_s=None, fps_2p=None):

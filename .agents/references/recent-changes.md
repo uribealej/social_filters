@@ -34,7 +34,21 @@ rotation 139.6°). The reference image is mirrored left-right (user): the notebo
 `IMAGE_MIRRORED_LEFT_RIGHT = True` applies `mirror_frame_left_right`, so the clicked "L" point
 marks the fish's right. Copy that cell into the other experiments' notebooks. With it, Exp 1
 responses are contralateral (FL3: 44% of kept neurons active in the right hemisphere vs 12% left).
-**Next:** copy the template for Exp 5, 7, 8, 9 (discover each cohort, stimuli and activity
+**Exp 5 done 2026-11-27 (not committed):** `notebooks/calcium/exp_05_map_positions/03_reference_space_maps.ipynb`
+(cohort L684_f01, L684_f07, L733_f01, L733_f06, L733_f07; B1-B4 blocks; 1665/1665 kept neurons placed; labels
+identical to notebook 01 Cell 06 decisions, 0 mismatches). Positions = LeB1-4 / RiB1-4, controls
+LeBcontrol / RiBcontrol. New section 7b uses `reference_space.add_shared_selective_groups`: shared = active for
+all four Bs (`SHARED_MIN_ACTIVE`), B-selective = not shared and sparseness over the four Bs > 0.7, partial = the
+rest of the B-responsive neurons (section 7c shows them by "k of 4"; the user may move 3-of-4 into shared).
+The user keeps the duplicated-depth planes of L684_f01 / L733_f01 and does not want them analysed separately.
+Shared definitions (2026-11-27, user decisions): `src/analysis_definitions.py` + `docs/analysis_definitions.md`;
+active = Cell 06 rules + positive mean response (`require_positive_response`, removes 272/14,978 Exp 5 decisions),
+sparseness threshold 0.7, shared = active for all stimuli of a set. Only the Exp 5 reference-space notebook imports
+them; migrate the other notebooks (list in the doc) when each is next changed, comparing counts before/after.
+Open decision: which sparseness method to use. `build_lifetime_sparseness_summary(response_method=...)` now offers
+`mean` (default, unchanged), `median`, `active_only` and `mean_x_reliability`; the notebook's `SPARSENESS_METHOD`
+(7b, default `mean`) picks one, and 7c compares all four (partial-neuron maps and counts per method).
+**Next:** copy the template for Exp 7, 8, 9 (discover each cohort, stimuli and activity
 settings from that experiment's notebook 01; Exp 9 uses the reviewed phase cohort loader).
 Exp 1 L433_f02's canonical merged map is stale (1773 rows vs 1984 columns); the loader's
 timestamped map is correct, so always use the loaded bundle's `dFoF_merged_map`.

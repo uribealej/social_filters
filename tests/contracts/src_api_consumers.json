@@ -528,5 +528,57 @@
       "src.data_loading.resolve_lab_root"
     ],
     "syntax_failure_raw_cells": []
+  },
+  "notebooks/calcium/exp_05_map_positions/03_reference_space_maps.ipynb": {
+    "imports": [
+      "src.active_neuron_analysis",
+      "src.analysis_definitions.ACTIVE_NEURON",
+      "src.analysis_definitions.SELECTIVE_NEURON",
+      "src.analysis_definitions.SHARED_NEURON",
+      "src.data_loading.resolve_lab_root",
+      "src.plotting_common",
+      "src.plotting_reference_space",
+      "src.reference_space",
+      "src.several_fish_diagnostics",
+      "src.several_fish_loading"
+    ],
+    "symbols": [
+      "src.active_neuron_analysis.build_active_neuron_matrices_all_fish",
+      "src.analysis_definitions.ACTIVE_NEURON",
+      "src.analysis_definitions.SELECTIVE_NEURON",
+      "src.analysis_definitions.SHARED_NEURON",
+      "src.data_loading.resolve_lab_root",
+      "src.plotting_common.build_stimulus_style_maps",
+      "src.plotting_common.save_figure_set",
+      "src.plotting_reference_space.frame_limits_um",
+      "src.plotting_reference_space.pick_midline_points",
+      "src.plotting_reference_space.plot_axis_profiles",
+      "src.plotting_reference_space.plot_category_maps",
+      "src.plotting_reference_space.plot_hemisphere_fractions",
+      "src.plotting_reference_space.plot_maps_with_marginals",
+      "src.plotting_reference_space.plot_midline_calibration",
+      "src.plotting_reference_space.plot_neurons_3d",
+      "src.plotting_reference_space.plot_stimulus_maps",
+      "src.plotting_reference_space.plot_stimulus_maps_by_fish",
+      "src.reference_space.FRAME_COLUMNS",
+      "src.reference_space.add_activity_columns",
+      "src.reference_space.add_midline_coordinates",
+      "src.reference_space.add_shared_selective_groups",
+      "src.reference_space.add_sparseness_columns",
+      "src.reference_space.build_axis_profiles",
+      "src.reference_space.exclusive_label_category",
+      "src.reference_space.hemisphere_summary",
+      "src.reference_space.load_cohort_kept_neuron_positions",
+      "src.reference_space.load_midline_points",
+      "src.reference_space.midline_frame",
+      "src.reference_space.mirror_frame_left_right",
+      "src.reference_space.read_nrrd_volume",
+      "src.reference_space.resample_reference_to_frame",
+      "src.reference_space.save_midline_points",
+      "src.reference_space.summarize_shared_selective_groups",
+      "src.several_fish_diagnostics.build_lifetime_sparseness_summary",
+      "src.several_fish_loading.load_and_preflight_fish_raster_inputs"
+    ],
+    "syntax_failure_raw_cells": []
   }
 }

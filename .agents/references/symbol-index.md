@@ -78,7 +78,7 @@ Supported compatibility facade: its explicit `__all__` callable surface remains 
 - `compute_trial_mean_response_metrics` - build per-stimulus trial-mean traces plus peak, AUC, and average response metrics.
 - `resolve_selected_stimuli` - normalize ordered stimulus selections from names or IDs.
 - `compute_response_window_frames` - compute clipped aligned-trace response-window frame indices; `motion_onset_s=None` opts into each stimulus's finite, nonnegative `static_before_sec`, while numeric onsets keep the fixed-start behavior. The tail is `2 * tau_s` and the end is exclusive.
-- `compute_zscore_response_auc` - compute per-neuron mean z-score AUC across repetitions for one stimulus.
+- `compute_zscore_response_auc` - compute per-neuron z-score AUC for one stimulus, combined across repetitions by `rep_statistic` (`"mean"` default, or `"median"`).
 - `compute_trial_auc_by_neuron` - compute per-neuron/per-trial AUC values for one stimulus response window.
 - `compute_static_flicker_trial_metrics` - build per-trial and per-position static--flicker AUC, activity, category, and raster-display data for one fish.
 - `validate_static_flicker_recruitment_result` - smoke-check one fish's static--flicker windows, categories, and raster-display rows.
@@ -148,7 +148,7 @@ Supported compatibility facade: S07 moved scientific implementations into `src.m
 - `build_matrix_for_fish` - concatenate selected stimulus blocks into a per-fish matrix with optional kept-neuron indexing.
 - `build_matrix_all_fish` - stack per-fish matrices for dFoF, raster, or z-score trial-aligned traces.
 - `build_zscore_response_matrix_for_fish` - build one fish's neuron-by-stimulus z-score AUC response matrix.
-- `build_zscore_response_matrices_all_fish` - build per-fish and pooled z-score AUC response matrices plus row metadata.
+- `build_zscore_response_matrices_all_fish` - build per-fish and pooled z-score AUC response matrices plus row metadata (`rep_statistic` passed to `compute_zscore_response_auc`).
 - `build_neuron_stimulus_summary_table` - join response matrices, active decisions, and neuron identity metadata.
 - `add_selectivity_metrics_to_summary_table` - add preference, sparseness, raw selectivity index, selectivity, and active-breadth metrics.
 - `classify_stimulus_specificity_summary_table` - add adaptive neuron classes using configurable thresholds.
@@ -173,11 +173,17 @@ Supported compatibility facade: S07 moved scientific implementations into `src.m
 - `build_zscore_response_matrix_for_fish` - build one fish's neuron-by-stimulus response matrix.
 - `build_zscore_response_matrices_all_fish` - build per-fish and pooled response matrices with row metadata.
 
+### `src/analysis_definitions.py`
+Shared rules imported by notebooks, explained in `docs/analysis_definitions.md` (kept equal by `tests/contracts/test_analysis_definitions.py`).
+- `ACTIVE_NEURON` - active-neuron rule; `dict(ACTIVE_NEURON)` = kwargs of `build_active_neuron_matrices_all_fish` (Cell 06 rules + positive mean response).
+- `SELECTIVE_NEURON` - lifetime-sparseness threshold, sparseness method and active-preferred requirement for selective neurons.
+- `SHARED_NEURON` - `min_shared_active` for `add_shared_selective_groups` (None = all stimuli of the set).
+
 ### `src/active_neuron_analysis.py`
 - `build_control_bin_overlap` - same-bin significant activity containment relative to Control, with native per-trial epoch decisions, retained identities, raw counts, equal-fish percentages/SEM and empty-bin NaNs.
 - `build_control_onset_comparison` - per-fish control/stimulus onset transitions and earlier/same/later/no-onset counts, with identity audit and equal-fish summaries; empty reference bins stay NaN.
 - `compute_active_neuron_containment` - directional row-A/column-B active-neuron intersection divided by A's size; empty sources are NaN.
-- `build_active_neuron_matrices_all_fish` - build per-fish active-neuron decisions.
+- `build_active_neuron_matrices_all_fish` - build per-fish active-neuron decisions; `require_positive_response=True` also requires a positive mean z-score AUC in the same window (shared definition `ACTIVE_NEURON`).
 - `build_pooled_active_trace_diagnostic` - align pooled binary traces with active decisions and row metadata.
 
 ### `src/stimulus_similarity.py`
@@ -221,7 +227,7 @@ Supported compatibility facade: S07 moved scientific implementations into `src.m
 - `filter_active_matrices_by_keep_mask` - apply a pooled keep mask to per-fish active-matrix rows.
 
 ### `src/several_fish_diagnostics.py`
-- `build_left_right_active_overlap_diagnostics` - prepare Cell 06 activity decisions, both side diagnostics and exact decision-then-mean permutations once, without plotting; records fish/retained/source neuron identities for reuse in z-score panels.
+- `build_left_right_active_overlap_diagnostics` - prepare Cell 06 activity decisions, both side diagnostics and exact decision-then-mean permutations once, without plotting; records fish/retained/source neuron identities for reuse in z-score panels; passes `require_positive_response`.
 - `build_shared_control_auc_analysis` - reuse section-6 binary decisions to compare control-minus-stimulus AUC within pairwise shared neurons, retaining source identities, empty/missing counts, per-fish means and equal-fish summaries.
 - `build_stimulus_panel_display` - trial-mean stimulus matrices and per-fish/pooled-neuron traces with one shared neuron permutation, source-row identities, nominal phase intervals, and stimulus-relative seconds. Optional `trace_type='raster'` uses saved significant-activity retained rows; default remains z-score.
 - `build_phase_population_display` - adapt phase bundles to existing pooled-matrix, repetition, ordering and per-fish mean helpers while preserving original neuron/fish row identities; `sort_scope` selects within-fish/pooled sorting, and one-based `repetitions` selects display trials with a fixed all-trial sorting reference. `sort_stimulus_keys`, `sort_alignment`, `sort_window_s` optionally restrict the reference conditions and nominal display time window.
@@ -242,7 +248,8 @@ Supported compatibility facade: S07 moved scientific implementations into `src.m
 - `build_response_similarity_comparison` - reuse prepared signed normalized responses for all-kept and side-specific all-rocking populations; return per-fish/equal-fish Jaccard, Pearson, cosine, identities, and valid-count tables.
 - `build_recruitment_containment_analysis` - prepare aligned kept-neuron activity/AUC tables, window metadata, per-fish containment/Jaccard matrices, equal-fish means, and control/all-rocking containment summaries.
 - `build_all_fish_raster_inputs` - prepare pooled raster matrix, optional left-right index, and stable neuron ordering.
-- `build_lifetime_sparseness_summary` - prepare selected response matrix, per-neuron selectivity metrics, and sparseness summary.
+- `build_lifetime_sparseness_summary` - prepare selected response matrix, per-neuron selectivity metrics, and sparseness summary; `response_method` is `"mean"` (default), `"median"`, `"active_only"` (non-active stimuli set to 0) or `"mean_x_reliability"` (× responsive-repetition fraction); the last two need `active_settings`.
+- `build_activity_response_weights` - per-neuron, per-stimulus 0/1 activity gate or responsive-repetition fraction used by those methods.
 - `build_motion_active_counts` - prepare ordered per-fish active-neuron counts.
 - `build_response_window_validation` - prepare ordered response-window rows across fish and stimuli.
 - `build_high_sparseness_raster_data` - prepare a sorted high-sparseness raster matrix and row order.
@@ -424,6 +431,8 @@ Supported compatibility facade: S08 moved figure construction into the `src.plot
 - `exclusive_label_category` - the single label a neuron is active for, `"multiple"`, or NaN.
 - `add_sparseness_columns` - join `build_lifetime_sparseness_summary` rows (sparseness, preferred stimulus, max response) to kept neurons by fish and merged column.
 - `add_selective_columns` - bool `<label>_selective`: sparseness above a strict threshold, preferred = label, optionally active for it.
+- `summarize_shared_selective_groups` - counts of shared, selective per label and partial ("k of N") neurons from `add_shared_selective_groups`.
+- `add_shared_selective_groups` - split a stimulus set's responsive neurons into shared (active for ≥ `min_shared_active` labels), selective (not shared, `add_selective_columns` rule) and partial (`<prefix>_group`, `<prefix>_partial_active` = "k of N").
 - `hemisphere_summary` - per fish × hemisphere × label kept/active counts and fraction.
 - `read_nrrd_volume` - read a raw/gzip 3D NRRD as a (z, y, x) array plus x, y, z spacing and origin, without ITK.
 

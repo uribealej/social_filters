@@ -449,6 +449,89 @@ def add_selective_columns(table, prefix, labels, threshold, require_active=True,
     return selected
 
 
+def add_shared_selective_groups(table, prefix, labels, min_shared_active, threshold, require_active=True,
+                                suffix="_selective"):
+    """Split the neurons responsive to a stimulus set into shared, selective and partial groups.
+
+    For each neuron, n = number of labels it is active for (bool label columns).
+
+    - shared: n >= ``min_shared_active`` (e.g. active for all four of B1-B4).
+    - selective for L: not shared, and selective by ``add_selective_columns``
+      (sparseness over the set > ``threshold``, L preferred, and, with
+      ``require_active``, active for L).
+    - partial: active for at least one label but neither shared nor selective.
+
+    Neurons active for none of the labels belong to no group (unless
+    ``require_active=False`` makes them selective).
+
+    Args:
+        table (DataFrame): One bool column per label plus ``{prefix}_sparseness``
+            and ``{prefix}_preferred`` (``add_sparseness_columns``).
+        prefix (str): Group prefix, e.g. ``"left"``.
+        labels (sequence): Stimuli of the set (e.g. ``["LeB1", ..., "LeB4"]``).
+        min_shared_active (int or None): Labels a neuron must be active for to be shared
+            (1..len(labels)); None = all of them.
+        threshold (float): Strict lifetime-sparseness cutoff (0-1).
+        require_active (bool): Selective neurons must be active for their preferred label.
+        suffix (str): Selective column suffix (``"LeB1_selective"``).
+
+    Returns:
+        DataFrame: A copy with ``{prefix}_n_active`` (int), ``{prefix}_shared`` (bool),
+        one ``{label}{suffix}`` bool per label (shared neurons excluded),
+        ``{prefix}_partial`` (bool), ``{prefix}_group`` (``"shared"``, the selective
+        label, ``"partial"``, or NaN) and ``{prefix}_partial_active`` (``"k of N"``
+        for partial neurons, NaN otherwise).
+
+    Raises:
+        ValueError: If ``min_shared_active`` is outside 1..len(labels).
+    """
+    labels = list(labels)
+    min_shared_active = len(labels) if min_shared_active is None else min_shared_active
+    if not 1 <= min_shared_active <= len(labels):
+        raise ValueError(f"min_shared_active must be between 1 and {len(labels)}, got {min_shared_active}.")
+    grouped = add_selective_columns(table, prefix, labels, threshold, require_active=require_active, suffix=suffix)
+    n_active = grouped[labels].astype(bool).sum(axis=1)
+    shared = n_active >= min_shared_active
+    selective_columns = [f"{label}{suffix}" for label in labels]
+    grouped[selective_columns] = grouped[selective_columns].astype(bool) & ~shared.to_numpy()[:, None]
+    selective_any = grouped[selective_columns].any(axis=1)
+    partial = (n_active >= 1) & ~shared & ~selective_any
+    group = pd.Series(np.nan, index=grouped.index, dtype=object)
+    for label, column in zip(labels, selective_columns):
+        group[grouped[column]] = label
+    group[shared] = "shared"
+    group[partial] = "partial"
+    grouped[f"{prefix}_n_active"] = n_active
+    grouped[f"{prefix}_shared"] = shared
+    grouped[f"{prefix}_partial"] = partial
+    grouped[f"{prefix}_group"] = group
+    grouped[f"{prefix}_partial_active"] = (n_active.astype(str) + f" of {len(labels)}").where(partial)
+    return grouped
+
+
+def summarize_shared_selective_groups(table, prefix, labels):
+    """Count the groups made by ``add_shared_selective_groups``.
+
+    Args:
+        table (DataFrame): ``{prefix}_group`` and ``{prefix}_partial_active`` columns.
+        prefix (str): Group prefix used there.
+        labels (sequence): Stimuli of the set, in display order.
+
+    Returns:
+        Series: ``shared``, one count per selective label, ``selective`` (their
+        total) and partial neurons by labels active (``"1 of N"`` .. ``"N-1 of N"``).
+    """
+    labels = list(labels)
+    group = table[f"{prefix}_group"]
+    counts = {"shared": int((group == "shared").sum())}
+    counts.update({label: int((group == label).sum()) for label in labels})
+    counts["selective"] = int(group.isin(labels).sum())
+    partial = table[f"{prefix}_partial_active"]
+    counts.update({f"{k} of {len(labels)}": int((partial == f"{k} of {len(labels)}").sum())
+                   for k in range(1, len(labels))})
+    return pd.Series(counts)
+
+
 def exclusive_label_category(table, labels, multiple_label="multiple"):
     """Name each neuron by the single label it is active for.
 

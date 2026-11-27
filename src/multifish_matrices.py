@@ -252,13 +252,15 @@ def build_zscore_response_matrix_for_fish(
     motion_onset_s=8.0,
     tau_s=6.0,
     motion_duration_key="motion_sec",
+    rep_statistic="mean",
 ):
     """
     Build one neuron-by-stimulus z-score AUC response matrix for one fish.
 
     Z-score traces are subset with ``kept_neuron_indices`` before response
     extraction so matrix rows match downstream filtered-neuron rasters and
-    active-neuron matrices.
+    active-neuron matrices. ``rep_statistic`` ("mean" or "median") combines
+    the repetitions (``response_metrics.compute_zscore_response_auc``).
     """
     selection = resolve_selected_stimuli(
         selected_stimuli,
@@ -318,6 +320,7 @@ def build_zscore_response_matrix_for_fish(
             frame_indices=window["frame_indices"],
             time_s=window["time_s"],
             fps_2p=fps_2p,
+            rep_statistic=rep_statistic,
         )
 
     response_matrix = pd.DataFrame(response_columns, columns=stimulus_labels)
@@ -334,13 +337,15 @@ def build_zscore_response_matrices_all_fish(
     motion_onset_s=8.0,
     tau_s=6.0,
     motion_duration_key="motion_sec",
+    rep_statistic="mean",
 ):
     """
     Build per-fish and pooled z-score AUC response matrices.
 
     Returns per-fish matrices, a pooled matrix, and row metadata describing the
     pooled row order. Identity columns remain metadata here; Slice 3 promotes
-    them into the neuron summary table.
+    them into the neuron summary table. ``rep_statistic`` ("mean" or
+    "median") combines the repetitions of each stimulus.
     """
     if fish_ids is None:
         fish_ids = list(all_fish_data.keys())
@@ -366,6 +371,7 @@ def build_zscore_response_matrices_all_fish(
             motion_onset_s=motion_onset_s,
             tau_s=tau_s,
             motion_duration_key=motion_duration_key,
+            rep_statistic=rep_statistic,
         )
 
         selection = resolve_selected_stimuli(

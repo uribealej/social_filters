@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from src.multifish_matrices import combine_reps_one_stim
+from src.multifish_matrices import build_zscore_response_matrix_for_fish, combine_reps_one_stim
 from src.response_classification import (
     build_active_neuron_matrix_from_trial_raster, classify_trial_raster_activity,
     first_persistent_response_onset,
@@ -330,12 +330,20 @@ def build_active_neuron_matrices_all_fish(
     tau_s=6.0,
     motion_duration_key="motion_sec",
     return_counts=False,
+    require_positive_response=False,
 ):
     """
     Build one binary neuron-by-stimulus active matrix per fish.
 
     Parameters controlling inclusion are exposed so notebooks can tune the
     active-neuron definition without changing the helper.
+
+    With ``require_positive_response=True`` a neuron is active for a stimulus
+    only if it also has a positive mean z-score AUC in the same response
+    window (``multifish_matrices.build_zscore_response_matrix_for_fish``, mean
+    over repetitions). This removes decisions that pass the significant-frame
+    rule with a brief event while the trace stays below baseline. Repetition
+    counts (``return_counts``) are unchanged.
     """
     if fish_ids is None:
         fish_ids = list(all_fish_data.keys())
@@ -373,10 +381,45 @@ def build_active_neuron_matrices_all_fish(
             active_matrices[fid], active_counts[fid] = result
         else:
             active_matrices[fid] = result
+        if require_positive_response:
+            active_matrices[fid] = _require_positive_response(
+                active_matrices[fid], fish, fid, stim_order, fps_2p, t_pre_s,
+                motion_onset_s, tau_s, motion_duration_key)
 
     if return_counts:
         return active_matrices, active_counts
     return active_matrices
+
+
+def _require_positive_response(active_matrix, fish, fish_id, stim_order, fps_2p, t_pre_s,
+                               motion_onset_s, tau_s, motion_duration_key):
+    """Keep an active decision only where the mean z-score AUC is positive.
+
+    Args:
+        active_matrix (DataFrame): Kept neurons by stimulus 0/1 decisions, columns ``stim_order``.
+        fish (dict): Fish bundle with ``trial_aligned_traces_z_core``, ``stimuli_durations``,
+            ``stimuli_id_map`` and ``kept_neuron_indices``.
+        fish_id (str): For error messages.
+        stim_order (sequence), fps_2p, t_pre_s, motion_onset_s, tau_s, motion_duration_key:
+            As ``build_active_neuron_matrices_all_fish`` (same response window).
+
+    Returns:
+        DataFrame: A new 0/1 matrix with the same index and columns.
+
+    Raises:
+        ValueError: If the response matrix rows do not match the active matrix.
+    """
+    response = build_zscore_response_matrix_for_fish(
+        fish["trial_aligned_traces_z_core"], list(stim_order), fish["stimuli_durations"],
+        stimuli_id_map=fish.get("stimuli_id_map"), kept_neuron_indices=fish.get("kept_neuron_indices"),
+        fps_2p=fps_2p, t_pre_s=t_pre_s, motion_onset_s=motion_onset_s, tau_s=tau_s,
+        motion_duration_key=motion_duration_key)
+    if response.shape != active_matrix.shape:
+        raise ValueError(f"{fish_id}: responses {response.shape} do not match active decisions {active_matrix.shape}.")
+    positive = np.nan_to_num(response.to_numpy(dtype=float), nan=0.0) > 0
+    gated = active_matrix.copy()
+    gated.loc[:, :] = (active_matrix.to_numpy().astype(bool) & positive).astype(int)
+    return gated
 
 
 def _active_columns_as_bool(active_matrix, stim_order, labels):
