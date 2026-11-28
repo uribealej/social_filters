@@ -110,3 +110,91 @@ class PositiveResponseRuleTests(unittest.TestCase):
                                                       require_positive_response=True, **settings)
         self.assertEqual(plain["f"].iloc[0].tolist(), [1, 1])
         self.assertEqual(gated["f"].iloc[0].tolist(), [1, 0])
+
+
+class ArrayLifetimeSparsenessTests(unittest.TestCase):
+    ROWS = [[1, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [-1, 2, 0, 0], [np.nan, 1, 0, 0], [2, 1, 0, 0]]
+    EXPECTED = [1.0, 0.0, np.nan, 1.0, 1.0, 0.7333333333]
+
+    def test_known_values_and_axis(self):
+        from src.response_selectivity import compute_lifetime_sparseness
+
+        rows = np.array(self.ROWS, dtype=float)
+        np.testing.assert_allclose(compute_lifetime_sparseness(rows), self.EXPECTED)
+        np.testing.assert_allclose(compute_lifetime_sparseness(rows.T, axis=0), self.EXPECTED)
+        self.assertEqual(compute_lifetime_sparseness(rows[0]).shape, ())
+        np.testing.assert_array_equal(rows, np.array(self.ROWS, dtype=float))  # input unchanged
+        with self.assertRaises(ValueError):
+            compute_lifetime_sparseness(np.ones((3, 1)))
+
+    def test_equals_per_neuron_metrics(self):
+        from src.response_selectivity import compute_lifetime_sparseness, compute_stimulus_selectivity_metrics
+
+        rng = np.random.default_rng(0)
+        x = rng.normal(size=(200, 4))
+        x[rng.random((200, 4)) < 0.1] = np.nan
+        per_row = [compute_stimulus_selectivity_metrics(row, list("abcd"))["lifetime_sparseness"] for row in x]
+        self.assertTrue(np.array_equal(per_row, compute_lifetime_sparseness(x), equal_nan=True))
+
+    def test_bit_identical_to_scalar_formula(self):
+        """Python-float formula of the historical per-neuron metric; Python ``** 2`` can differ from x * x."""
+        from src.response_selectivity import compute_lifetime_sparseness
+
+        rows = np.random.default_rng(1).gamma(1.0, 5.0, size=(5000, 4))
+        expected = []
+        for row in rows:
+            mean_r, mean_r2 = float(np.mean(row)), float(np.mean(row ** 2))
+            expected.append((1.0 - ((mean_r ** 2) / mean_r2)) / (1.0 - 1.0 / 4))
+        self.assertTrue(np.array_equal(compute_lifetime_sparseness(rows), expected))
+
+
+class TrialResponseCombinationTests(unittest.TestCase):
+    def test_active_rule(self):
+        from src.response_selectivity import active_from_trial_decisions
+
+        decisions = np.array([[1, 1, 0, 0], [1, 0, 0, 0], [1, 1, 1, 1]], dtype=float)
+        auc = np.array([[5] * 4, [5] * 4, [-1] * 4], dtype=float)
+        np.testing.assert_array_equal(active_from_trial_decisions(decisions, auc, 2, True), [True, False, False])
+        np.testing.assert_array_equal(active_from_trial_decisions(decisions, auc, 2, False), [True, False, True])
+        undecided = np.array([[1, np.nan, 1, 0]])
+        all_nan_auc = np.full((1, 4), np.nan)
+        np.testing.assert_array_equal(active_from_trial_decisions(undecided, all_nan_auc, 2, True), [False])
+        np.testing.assert_array_equal(active_from_trial_decisions(undecided, all_nan_auc, 2, False), [True])
+        with self.assertRaises(ValueError):
+            active_from_trial_decisions(decisions, auc[:, :3], 2, True)
+        with self.assertRaises(ValueError):
+            active_from_trial_decisions(decisions, auc, 0, True)
+        with self.assertRaises(ValueError):
+            active_from_trial_decisions(decisions * 2, auc, 2, True)
+
+    def test_methods(self):
+        from src.response_selectivity import TRIAL_RESPONSE_METHODS, combine_trial_responses
+        from src.several_fish_diagnostics import SPARSENESS_RESPONSE_METHODS
+
+        auc = np.array([[[10, 10, 10, 10], [40, 0, 0, 0]]], dtype=float)
+        decisions = np.array([[[1, 1, 1, 1], [1, 0, 0, 0]]], dtype=float)
+        expected = {"mean": [[10, 10]], "median": [[10, 0]], "active_only": [[10, 0]],
+                    "mean_x_reliability": [[10, 2.5]]}
+        self.assertEqual(TRIAL_RESPONSE_METHODS, SPARSENESS_RESPONSE_METHODS)
+        for method in TRIAL_RESPONSE_METHODS:
+            with self.subTest(method=method):
+                np.testing.assert_allclose(combine_trial_responses(auc, decisions, method), expected[method])
+        with self.assertRaises(ValueError):
+            combine_trial_responses(auc, decisions, "max")
+        with self.assertRaises(ValueError):
+            combine_trial_responses(auc, decisions[..., :2], "mean")
+
+    def test_all_nan_repetitions_are_quiet(self):
+        import warnings
+
+        from src.response_selectivity import TRIAL_RESPONSE_METHODS, combine_trial_responses
+
+        auc = np.full((1, 2, 4), np.nan)
+        decisions = np.zeros((1, 2, 4))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for method in TRIAL_RESPONSE_METHODS:
+                result = combine_trial_responses(auc, decisions, method)
+                self.assertEqual(result.shape, (1, 2))
+                if method != "active_only":
+                    self.assertTrue(np.isnan(result).all(), method)

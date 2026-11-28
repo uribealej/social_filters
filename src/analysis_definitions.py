@@ -42,3 +42,27 @@ SELECTIVE_NEURON = {
 SHARED_NEURON = {
     "min_shared_active": None,  # None = active for every stimulus of the set
 }
+
+# Which fish x stimulus set enter an analysis (several_fish_selection.stimulus_set_inclusion).
+# Quality exclusions come first from the experiment's review table
+# (Results/Paper/2p_derived/<experiment>/experiment_overview.csv, "Final decision" = exclude).
+COHORT_INCLUSION = {
+    "min_stimulus_to_control_ratio": 0.25,  # every stimulus of the set activates >= 25% as many kept neurons as the set's control
+}
+
+# When a per-fish effect counts as supported (fish are the unit of inference).
+FISH_LEVEL_DECISION = {
+    "max_p_expected": 0.05,  # exact one-sided sign-flip p (fish_level_statistics.summarize_fish_level_effects)
+    "min_fraction_expected_direction": 0.8,  # and at least this fraction of fish in the expected direction
+}
+
+# Significant-frame raster (preprocessing; significant_trace_detection.compute_noise_model_romano_fast_modular,
+# as in notebooks/calcium/shared/General_analysis_single_fish_reusable.ipynb cells 12-13).
+SIGNIFICANCE_DETECTION = {
+    "input_neurons": "kept",  # the merged dF/F columns in kept_neuron_indices only
+    "n_bins": 2200,
+    "k_neighbors": 100,
+    "confCutOff": 90,
+    "tauDecay": 6.0,
+    "random_state": 0,
+}

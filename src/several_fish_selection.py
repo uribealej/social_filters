@@ -349,3 +349,101 @@ def filter_active_matrices_by_keep_mask(active_matrices, response_row_metadata, 
             )
         filtered[fid] = active_matrix.loc[fish_keep_mask].reset_index(drop=True)
     return filtered
+
+
+def stimulus_set_inclusion(table, stimulus_sets, set_controls, min_ratio):
+    """Decide which fish x stimulus set can be analysed: no stimulus of the set may be silent.
+
+    A set is included for a fish when every stimulus of the set activates at
+    least ``min_ratio`` times as many kept neurons as the set's control
+    (``analysis_definitions.COHORT_INCLUSION``). This removes sets in which one
+    stimulus failed for the whole fish, which would turn shared neurons into
+    partial ones and inflate selectivity.
+
+    Args:
+        table (DataFrame): One row per kept neuron: ``fish_id`` and one bool
+            column per stimulus label (active decisions).
+        stimulus_sets (dict): ``{stim_set: [stimulus labels]}``.
+        set_controls (dict): ``{stim_set: control label}``.
+        min_ratio (float): Minimum (active fraction of a stimulus) / (active fraction of the control).
+
+    Returns:
+        DataFrame: One row per fish (first-appearance order) and set: ``fish_id,
+        stim_set, n_kept, control_fraction, weakest_stimulus, weakest_fraction,
+        ratio`` (weakest / control; NaN if the control activates nothing) and
+        ``included`` (ratio >= min_ratio; False when the ratio is NaN).
+
+    Raises:
+        ValueError: Sets without a control, or missing columns.
+    """
+    if set(stimulus_sets) != set(set_controls):
+        raise ValueError("stimulus_sets and set_controls must have the same keys.")
+    columns = ["fish_id", *{label for labels in stimulus_sets.values() for label in labels}, *set_controls.values()]
+    missing = [column for column in columns if column not in table.columns]
+    if missing:
+        raise ValueError(f"table is missing columns {missing}.")
+    rows = []
+    for fish_id, fish_rows in table.groupby("fish_id", sort=False):
+        for stim_set, labels in stimulus_sets.items():
+            fractions = fish_rows[list(labels)].astype(bool).mean()
+            control = float(fish_rows[set_controls[stim_set]].astype(bool).mean())
+            weakest = fractions.idxmin()
+            ratio = float(fractions[weakest]) / control if control > 0 else np.nan
+            rows.append({"fish_id": fish_id, "stim_set": stim_set, "n_kept": len(fish_rows),
+                         "control_fraction": control, "weakest_stimulus": weakest,
+                         "weakest_fraction": float(fractions[weakest]), "ratio": ratio,
+                         "included": bool(np.isfinite(ratio) and ratio >= min_ratio)})
+    return pd.DataFrame(rows)
+
+
+def mask_excluded_sets(table, inclusion, set_columns):
+    """Clear the columns of each excluded fish x set, keeping every neuron row.
+
+    Args:
+        table (DataFrame): One row per kept neuron with ``fish_id``.
+        inclusion (DataFrame): ``stimulus_set_inclusion`` output.
+        set_columns (dict): ``{stim_set: [columns that belong to that set]}``.
+
+    Returns:
+        DataFrame: A copy where, for neurons of a fish whose set is excluded,
+        bool columns of that set are False and other columns NaN.
+
+    Raises:
+        ValueError: Unknown columns or sets.
+    """
+    masked = table.copy()
+    for stim_set, columns in set_columns.items():
+        missing = [column for column in columns if column not in table.columns]
+        if missing:
+            raise ValueError(f"table is missing columns {missing} of set {stim_set!r}.")
+        rows = inclusion[(inclusion["stim_set"] == stim_set) & ~inclusion["included"]]
+        if stim_set not in set(inclusion["stim_set"]):
+            raise ValueError(f"inclusion has no rows for set {stim_set!r}.")
+        excluded = masked["fish_id"].isin(rows["fish_id"]).to_numpy()
+        for column in columns:
+            if masked[column].dtype == bool:
+                masked.loc[excluded, column] = False
+                continue
+            if pd.api.types.is_integer_dtype(masked[column]):
+                masked[column] = masked[column].astype(float)  # integers cannot hold NaN
+            masked.loc[excluded, column] = np.nan
+    return masked
+
+
+def included_fish(inclusion, stim_set):
+    """Fish included for one stimulus set, in ``inclusion`` order.
+
+    Args:
+        inclusion (DataFrame): ``stimulus_set_inclusion`` output.
+        stim_set (str): Set name.
+
+    Returns:
+        list: Fish IDs whose ``included`` is True for ``stim_set``.
+
+    Raises:
+        ValueError: If ``stim_set`` has no rows.
+    """
+    rows = inclusion[inclusion["stim_set"] == stim_set]
+    if rows.empty:
+        raise ValueError(f"inclusion has no rows for set {stim_set!r}.")
+    return rows.loc[rows["included"], "fish_id"].tolist()

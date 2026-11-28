@@ -45,9 +45,19 @@ Shared definitions (2026-11-27, user decisions): `src/analysis_definitions.py` +
 active = Cell 06 rules + positive mean response (`require_positive_response`, removes 272/14,978 Exp 5 decisions),
 sparseness threshold 0.7, shared = active for all stimuli of a set. Only the Exp 5 reference-space notebook imports
 them; migrate the other notebooks (list in the doc) when each is next changed, comparing counts before/after.
-Open decision: which sparseness method to use. `build_lifetime_sparseness_summary(response_method=...)` now offers
-`mean` (default, unchanged), `median`, `active_only` and `mean_x_reliability`; the notebook's `SPARSENESS_METHOD`
-(7b, default `mean`) picks one, and 7c compares all four (partial-neuron maps and counts per method).
+Lateralization (2026-11-28): `src/lateralization_analysis.py`, `src/fish_level_statistics.py`,
+`src/plotting_lateralization.py`, per-repetition tensor (`multifish_matrices.build_trial_response_tensor_all_fish`,
+`response_selectivity.combine_trial_responses`) and notebook `exp_05_map_positions/04_shared_selective_lateralization.ipynb`.
+Cohort (both Exp 5 notebooks 03/04): 10 quality-reviewed fish, per fish x side by `COHORT_INCLUSION` (left 7, right 9
+fish); significance caches of L684_f03 and L733_f05 computed 2026-11-28 (kept neurons, `SIGNIFICANCE_DETECTION`).
+Result (10,000 shuffles, `mean_x_reliability`): shared contralateral 10/10 fish; P1 supported 9/10 (p = 0.002), P2 raw
+6/10 (not supported), P2 minus null 9/10; same without L684_f03. The ipsi excess is carried by B1 (frontal): B3/B4
+selective neurons exceed the null in both hemispheres equally.
+Open decisions: (1) L733_f05 left passes the rule although the review says "use just right" (whole side weak,
+LeBcontrol 39%): add a manual `SIDE_EXCLUSIONS` setting or a "control >= 50% of kept" condition. (2) Notebook 03 maps use
+the shared `sparseness_method = 'mean'`, notebook 04 overrides to `mean_x_reliability`: user may make
+`mean_x_reliability` the shared default. (3) Control-sweep timing test (Bk-selective neurons should respond when the
+control dot crosses Bk's angles; also the binocular-B1 alternative) and response dynamics are deferred.
 **Next:** copy the template for Exp 7, 8, 9 (discover each cohort, stimuli and activity
 settings from that experiment's notebook 01; Exp 9 uses the reviewed phase cohort loader).
 Exp 1 L433_f02's canonical merged map is stale (1773 rows vs 1984 columns); the loader's

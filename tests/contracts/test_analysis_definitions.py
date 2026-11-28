@@ -11,7 +11,8 @@ from src.several_fish_diagnostics import SPARSENESS_RESPONSE_METHODS
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCUMENT = ROOT / "docs" / "analysis_definitions.md"
-GROUPS = ("ACTIVE_NEURON", "SELECTIVE_NEURON", "SHARED_NEURON")
+GROUPS = ("ACTIVE_NEURON", "SELECTIVE_NEURON", "SHARED_NEURON", "COHORT_INCLUSION", "FISH_LEVEL_DECISION",
+          "SIGNIFICANCE_DETECTION")
 ROW = re.compile(r"^\| `(?P<group>[A-Z_]+)\.(?P<key>\w+)` \| (?P<value>[^|]+?) \|", re.MULTILINE)
 
 

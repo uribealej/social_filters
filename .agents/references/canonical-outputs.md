@@ -57,6 +57,11 @@ Use this file when
 - Names are `exp05_cell04_all_fish_zscore.svg`, `exp05_cell4b_<sort>_<side>_<layout>.svg`, `exp05_cell05_mean_zscore.svg`, `exp05_cell06_<side>_{active_overlap|significant_raster}.svg`, `exp05_cell07_<side>_reference_active_raster.svg`, `exp05_cell08_shared_active_auc.svg`, `exp05_cell09_motion_active_counts.svg`, `exp05_cell10_{sparseness_figure|high_sparseness_figure}.svg`, and `exp05_reference_onset_recruitment_<side>.svg`. Empty-result figures are skipped. Rerunning an enabled cell updates its named exports.
 - Section 6c additionally writes `exp05_combined_recruitment_strength_{left|right}.svg` at the configured 85 x 110 mm canvas by default. Both three-row figures are saved by that section's switch, independently of all other cells.
 
+## Exp 1 and Exp 5 reference-space and lateralization SVGs
+- Notebooks `exp_01_flickering/03_reference_space_maps.ipynb` and `exp_05_map_positions/03_reference_space_maps.ipynb` save optional SVGs (each figure cell has its own `SAVE_*_SVG=False` and `*_SVG_TAG`) through `plotting_common.save_figure_set` to `resolve_lab_root()/Results/Paper/2p_derived/<experiment>/plots/registration`, names `exp01_reference_<figure>[_<tag>].svg` / `exp05_reference_<figure>[_<tag>].svg`.
+- `exp_05_map_positions/04_shared_selective_lateralization.ipynb` saves the same way to `.../Exp_5_map_positions/plots/lateralization`, names `exp05_lateralization_{composition|p1_observed_vs_null|p2_held_out|primary|preferred_position|split_half|robustness|identity}[_<tag>].svg`. It writes no analysis cache.
+- The reference brain's midline points are one shared input file, `Results/Paper/2p_derived/registration/ref_L433_f02_midline.json`, written only by a notebook 03 `PICK_MIDLINE` cell (the previous file is kept as `..._until_<timestamp>.json`).
+
 ## Exp 9 notebook 02 Cell 04b publication SVGs
 - `SAVE_PANEL_SVG=False` displays only. True writes the selected alignment, trace types, sides and layout to `resolve_lab_root()/Results/Paper/figures/main/fig07/assets/generated` through `plotting_common.save_publication_figure`.
 - Names are `exp09_pooled_panel_{sequence|bout}_{zscore|raster}_{left|right}_{combined|raster}.svg`. Text remains editable and canvas dimensions come from the local plotting controls. Repeated saves replace these named exports; older unselected exports are not deleted.

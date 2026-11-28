@@ -172,12 +172,62 @@ Supported compatibility facade: S07 moved scientific implementations into `src.m
 - `build_matrix_all_fish` - stack per-fish matrices in fish and stimulus order.
 - `build_zscore_response_matrix_for_fish` - build one fish's neuron-by-stimulus response matrix.
 - `build_zscore_response_matrices_all_fish` - build per-fish and pooled response matrices with row metadata.
+- `build_trial_response_tensor_all_fish` - per-repetition z-score AUC and responsive-repetition flags, kept neurons × stimuli × repetitions, in the activity rule's window, with row metadata (fish then kept order).
+
+### `src/response_selectivity.py`
+- `combine_trial_responses` - one response per neuron and stimulus from per-repetition data by sparseness method (`mean`, `median`, `active_only`, `mean_x_reliability`); equals `build_lifetime_sparseness_summary`.
+
+### `src/fish_level_statistics.py`
+Fish as the unit of inference (exact sign-flip test, t-interval, leave-one-fish-out, Holm, Benjamini-Hochberg).
+- `summarize_fish_level_effects` - per-fish values and per-outcome summary: k/n in the expected direction, equal-fish mean, t-interval, exact sign-flip p, Holm, LOFO range.
+- `benjamini_hochberg` - BH-adjusted q-values of a fixed family.
+
+### `src/lateralization_analysis.py`
+Ipsi- versus contralateral shared/selective neurons per stimulus set (laterality = hemisphere relative to the set's visual field; differences are ipsi − contra).
+- `set_stimulus_columns` - tensor column indices of each stimulus set.
+- `make_group_rule` - shared/selective/partial rule for a sparseness method from the shared definitions.
+- `assign_groups_from_trials` - the group rule recomputed from per-repetition data (equals `reference_space.add_shared_selective_groups`).
+- `group_labels_from_trials` - groups as `{prefix}_group` labels.
+- `build_neuron_set_table` - long table, one row per placed kept neuron and set, with laterality and group class.
+- `count_groups_by_laterality` - group counts per fish × set × laterality.
+- `add_group_fractions` - shared/selective/partial fractions of responsive and of kept neurons.
+- `check_contralateral_dominance` - positive control: contra responsive fraction vs ipsi per fish and set.
+- `ipsi_minus_contra_by_fish` - per-fish ipsi − contra of a value, averaged over sets.
+- `average_sets_within_fish` - average a per-fish-and-set contrast over sets.
+- `run_shuffle_nulls` - within-repetition stimulus-label shuffle null of the group rule for every set, stratified by laterality.
+- `observed_vs_null_selective` - observed selective counts versus the null per fish × set × laterality.
+- `null_excess_by_laterality` - P1 table: selective fraction minus its null expectation (optionally without some preferred positions).
+- `add_held_out_selectivity` - P2: cross-validated selectivity contrast per neuron, optionally minus its shuffle-null mean.
+- `split_half_versus_null` - split-half preferred-B consistency of selective neurons vs the selection-matched null.
+- `selective_by_preferred_position` - selective fraction per preferred position.
+- `mean_by_laterality` - mean of a per-neuron value per fish × set × laterality.
+- `add_set_values` - attach per-set per-neuron values by tensor row.
+- `add_set_trial_metrics` - method-independent amplitude and reliability covariates.
+- `add_amplitude_reliability_bins` - amplitude tertile × reliability strata.
+- `stratified_excess` - null-corrected selective excess within amplitude × reliability strata.
+- `exclude_midline_band` - drop neurons closer than a distance to the midline.
+- `keep_included_sets` - keep only the long-table rows of fish x sets passing the cohort rule.
+- `build_cross_set_table` - each neuron's groups for both sets.
+- `identity_association_by_hemisphere` - ipsi-selective vs contra-shared odds ratios per fish, Mantel-Haenszel pooled and leave-one-fish-out.
+- `add_preference_angles` - preferred-B centre angle (selective) and tuning centre (response-weighted angle).
+- `spearman_by_fish` - within-fish Spearman of a value with position axes, with a within-fish permutation null.
+
+### `src/plotting_lateralization.py`
+- `plot_laterality_pairs` - contra vs ipsi value per fish, one panel per set and value.
+- `plot_observed_vs_null` - P1 headline: observed and null selective fractions and the excess per fish.
+- `plot_preferred_position_breakdown` - selective neurons by preferred position, stacked contra/ipsi bars per fish.
+- `plot_fish_effects` - per-fish forest plot with equal-fish mean, interval and k/n per outcome.
+- `plot_split_half_consistency` - split-half consistency vs its selection-matched null.
+- `plot_odds_ratios` - per-fish, pooled and leave-one-fish-out odds ratios on a log axis.
 
 ### `src/analysis_definitions.py`
 Shared rules imported by notebooks, explained in `docs/analysis_definitions.md` (kept equal by `tests/contracts/test_analysis_definitions.py`).
 - `ACTIVE_NEURON` - active-neuron rule; `dict(ACTIVE_NEURON)` = kwargs of `build_active_neuron_matrices_all_fish` (Cell 06 rules + positive mean response).
 - `SELECTIVE_NEURON` - lifetime-sparseness threshold, sparseness method and active-preferred requirement for selective neurons.
 - `SHARED_NEURON` - `min_shared_active` for `add_shared_selective_groups` (None = all stimuli of the set).
+- `COHORT_INCLUSION` - minimum stimulus/control active-fraction ratio for a fish x stimulus set to be analysed.
+- `FISH_LEVEL_DECISION` - supported = one-sided sign-flip p below `max_p_expected` and at least `min_fraction_expected_direction` of fish in the expected direction.
+- `SIGNIFICANCE_DETECTION` - significant-frame detector settings (kept neurons only).
 
 ### `src/active_neuron_analysis.py`
 - `build_control_bin_overlap` - same-bin significant activity containment relative to Control, with native per-trial epoch decisions, retained identities, raw counts, equal-fish percentages/SEM and empty-bin NaNs.
@@ -217,6 +267,9 @@ Shared rules imported by notebooks, explained in `docs/analysis_definitions.md` 
 - `load_and_preflight_fish_raster_inputs` - load and validate an ordered several-fish raster cohort and return its notebook bundle; `data_base=None` discovers paired Lab roots from OneDrive environment variables, the user's home, then the legacy D-drive layout, while explicit parent paths keep their existing lookup behavior.
 
 ### `src/several_fish_selection.py`
+- `stimulus_set_inclusion` - cohort rule per fish x stimulus set: every stimulus must activate >= `COHORT_INCLUSION` ratio of the set control's active fraction.
+- `mask_excluded_sets` - clear an excluded fish x set's columns (bool -> False, others -> NaN), keeping neuron rows.
+- `included_fish` - fish included for one set.
 - `build_active_group_masks` - prepare any/all response masks for explicit stimulus groups without changing neuron row order.
 - `resolve_stimulus_set` - resolve ordered stimulus IDs or names against a reference fish.
 - `resolve_response_control_columns` - resolve left/right controls to response-matrix columns.

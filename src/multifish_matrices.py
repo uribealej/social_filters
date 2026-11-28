@@ -3,8 +3,19 @@
 import numpy as np
 import pandas as pd
 
-from src.response_metrics import compute_zscore_response_auc
+from src.response_classification import classify_trial_raster_activity
+from src.response_metrics import compute_trial_auc_by_neuron, compute_zscore_response_auc
 from src.trial_alignment import compute_response_window_frames, resolve_selected_stimuli
+
+# active_settings keys read by build_trial_response_tensor_all_fish.
+TRIAL_TENSOR_SETTING_KEYS = (
+    "motion_onset_s",
+    "tau_s",
+    "active_fraction_threshold",
+    "min_epoch_s",
+    "expected_reps",
+    "require_expected_reps",
+)
 
 
 def combine_reps_one_stim(arr, mode="concat"):
@@ -437,4 +448,166 @@ def build_zscore_response_matrices_all_fish(
         "row_metadata": row_metadata,
         "selected_stimulus_ids": selected_stimulus_ids or [],
         "selected_stimulus_labels": selected_stimulus_labels or [],
+    }
+
+
+def _trial_tensor_one_stimulus(fish, fish_id, stim_id, kept_idx, fps_2p, t_pre_s, active_settings,
+                               motion_duration_key):
+    """Per-repetition AUC and responsive flags, each (n_kept, n_reps), of one fish and stimulus."""
+    z_traces = fish["trial_aligned_traces_z_core"]
+    rasters = fish["trial_aligned_traces_raster"]
+    z = np.asarray(z_traces[_stim_key(z_traces, stim_id)], dtype=float)
+    raster = np.asarray(rasters[_stim_key(rasters, stim_id)])
+    where = f"Fish {fish_id!r}, stimulus {stim_id!r}"
+    if z.ndim != 3 or raster.ndim != 3:
+        raise ValueError(f"{where}: z {z.shape} and raster {raster.shape} must be (neurons, time, reps).")
+    if z.shape[1] != raster.shape[1]:
+        raise ValueError(f"{where}: z has {z.shape[1]} time points, raster {raster.shape[1]}.")
+    if z.shape[2] != raster.shape[2]:
+        raise ValueError(f"{where}: z has {z.shape[2]} repetitions, raster {raster.shape[2]}.")
+    if raster.shape[0] != kept_idx.size:
+        raise ValueError(f"{where}: raster has {raster.shape[0]} rows but {kept_idx.size} kept neurons.")
+    if np.any(kept_idx < 0) or np.any(kept_idx >= z.shape[0]):
+        raise ValueError(f"{where}: kept_neuron_indices outside the {z.shape[0]} z-score rows.")
+    expected_reps = active_settings["expected_reps"]
+    if active_settings["require_expected_reps"] and expected_reps is not None and z.shape[2] != expected_reps:
+        raise ValueError(f"{where} has {z.shape[2]} repetitions; expected {expected_reps}.")
+    window = compute_response_window_frames(
+        n_time=z.shape[1],
+        fps_2p=fps_2p,
+        t_pre_s=t_pre_s,
+        motion_onset_s=active_settings["motion_onset_s"],
+        tau_s=active_settings["tau_s"],
+        stimulus=stim_id,
+        stimuli_durations=fish["stimuli_durations"],
+        stimuli_id_map=fish.get("stimuli_id_map"),
+        motion_duration_key=motion_duration_key,
+    )
+    auc = compute_trial_auc_by_neuron(z[kept_idx], window["frame_indices"], time_s=window["time_s"], fps_2p=fps_2p)
+    decisions = classify_trial_raster_activity(
+        raster[:, window["response_mask"], :].astype(bool),
+        fps_2p,
+        active_settings["active_fraction_threshold"],
+        active_settings["min_epoch_s"],
+    )
+    return auc, decisions
+
+
+def build_trial_response_tensor_all_fish(
+    all_fish_data,
+    fish_ids,
+    selected_stimuli,
+    fps_2p,
+    t_pre_s,
+    active_settings,
+    motion_duration_key="motion_sec",
+):
+    """
+    Build per-repetition response AUCs and responsive flags for all kept neurons.
+
+    For each fish and stimulus one response window serves both values: the
+    window of the active-neuron rule (``active_settings`` onset and ``tau_s``).
+    The AUC is ``response_metrics.compute_trial_auc_by_neuron`` on the kept
+    z-score rows; the flag is ``response_classification.classify_trial_raster_activity``
+    on the raster window cast to bool (the activity rule's cast), so flags are
+    0/1. Averaging the AUC over repetitions gives
+    ``build_zscore_response_matrices_all_fish`` with the same window, and
+    summing the flags gives the counts of
+    ``build_active_neuron_matrices_all_fish(return_counts=True)``.
+    ``several_fish_diagnostics.build_lifetime_sparseness_summary`` uses the
+    default AUC window (onset 8 s, ``tau_s`` 6 s), so it matches this tensor
+    only when ``active_settings`` uses that window (as ``ACTIVE_NEURON`` does).
+
+    Parameters
+    ----------
+    all_fish_data : dict
+        Fish ID -> bundle with ``trial_aligned_traces_z_core`` (merged rows,
+        ``{stim_id: (n_merged, n_time, n_reps)}``), ``trial_aligned_traces_raster``
+        (kept rows, ``{stim_id: (n_kept, n_time, n_reps)}``, binary),
+        ``stimuli_durations``, ``stimuli_id_map`` and ``kept_neuron_indices``.
+    fish_ids : sequence
+        Fish in pooled row order (duplicates dropped, order kept).
+    selected_stimuli : sequence
+        Stimulus names or IDs in column order; every fish must resolve the
+        same IDs and labels.
+    fps_2p : float
+        Imaging rate (frames/s).
+    t_pre_s : float
+        Seconds before stimulus start in the aligned traces.
+    active_settings : dict
+        ``ACTIVE_NEURON``-shaped; only ``TRIAL_TENSOR_SETTING_KEYS`` are used
+        (other keys, e.g. ``min_active_reps``, apply downstream).
+    motion_duration_key : str
+        Duration field in ``stimuli_durations``.
+
+    Returns
+    -------
+    dict
+        ``auc`` (N, S, R) float, z*s; ``decisions`` (N, S, R) float 1/0;
+        ``stimulus_ids`` list[int]; ``stimulus_labels`` list[str];
+        ``row_metadata`` DataFrame (``fish_id``, ``kept_row``,
+        ``merged_column``) with a RangeIndex. N = all kept neurons, fish then
+        kept order (the pooled order of the other several-fish builders).
+
+    Raises
+    ------
+    ValueError
+        Missing ``active_settings`` keys or ``kept_neuron_indices``; empty
+        ``fish_ids``; z and raster time or repetition lengths differ; raster
+        rows differ from the kept count; a kept index is outside the z rows;
+        repetitions differ from ``expected_reps`` (when required), between
+        stimuli or between fish; fish resolve different stimuli.
+    """
+    missing = [key for key in TRIAL_TENSOR_SETTING_KEYS if key not in active_settings]
+    if missing:
+        raise ValueError(f"active_settings is missing {missing}.")
+    fish_ids = list(dict.fromkeys(fish_ids))
+    if not fish_ids:
+        raise ValueError("fish_ids is empty.")
+
+    auc_blocks, decision_blocks, metadata = [], [], []
+    stimulus_ids = stimulus_labels = n_reps = None
+    for fish_id in fish_ids:
+        fish = all_fish_data[fish_id]
+        selection = resolve_selected_stimuli(
+            selected_stimuli,
+            stimuli_id_map=fish.get("stimuli_id_map"),
+            available_stimuli=fish["trial_aligned_traces_z_core"].keys(),
+        )
+        if stimulus_ids is None:
+            stimulus_ids, stimulus_labels = selection["stimulus_ids"], selection["stimulus_labels"]
+        elif (selection["stimulus_ids"], selection["stimulus_labels"]) != (stimulus_ids, stimulus_labels):
+            raise ValueError(
+                f"Fish {fish_id!r} resolved stimuli {selection['stimulus_labels']} {selection['stimulus_ids']}; "
+                f"expected {stimulus_labels} {stimulus_ids}."
+            )
+        if fish.get("kept_neuron_indices") is None:
+            raise ValueError(f"Fish {fish_id!r} has no kept_neuron_indices.")
+        kept_idx = np.asarray(fish["kept_neuron_indices"], dtype=int).ravel()
+
+        fish_auc, fish_decisions = [], []
+        for stim_id in stimulus_ids:
+            auc, decisions = _trial_tensor_one_stimulus(
+                fish, fish_id, stim_id, kept_idx, fps_2p, t_pre_s, active_settings, motion_duration_key)
+            if n_reps is None:
+                n_reps = auc.shape[1]
+            elif auc.shape[1] != n_reps:
+                raise ValueError(
+                    f"Fish {fish_id!r}, stimulus {stim_id!r} has {auc.shape[1]} repetitions; others have {n_reps}.")
+            fish_auc.append(auc)
+            fish_decisions.append(decisions)
+        auc_blocks.append(np.stack(fish_auc, axis=1))
+        decision_blocks.append(np.stack(fish_decisions, axis=1))
+        metadata.append(pd.DataFrame({
+            "fish_id": [fish_id] * kept_idx.size,
+            "kept_row": np.arange(kept_idx.size, dtype=int),
+            "merged_column": kept_idx,
+        }))
+
+    return {
+        "auc": np.concatenate(auc_blocks, axis=0),
+        "decisions": np.concatenate(decision_blocks, axis=0),
+        "stimulus_ids": [int(stim_id) for stim_id in stimulus_ids],
+        "stimulus_labels": [str(label) for label in stimulus_labels],
+        "row_metadata": pd.concat(metadata, ignore_index=True),
     }

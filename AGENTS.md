@@ -42,7 +42,7 @@ This is a lookup list, not a required reading list. Read only the references nee
 - `.agents/references/src-api-consumer-inventory.md` - active notebook/script consumers and public compatibility contracts for `src`.
 - `.agents/references/src-compatibility-decision.md` - supported historical `src` imports and their migration boundary.
 - `.agents/references/recent-changes.md` - active incomplete-work handoff only.
-- `docs/analysis_definitions.md` - shared active / selective / shared-neuron definitions (values in `src/analysis_definitions.py`).
+- `docs/analysis_definitions.md` - the single record of analysis decisions: active / selective / shared neurons, cohort inclusion (fish x stimulus set), significant-frame detection settings and the fish-level decision rule (values in `src/analysis_definitions.py`).
 
 ## Cross-experiment notebook copies
 

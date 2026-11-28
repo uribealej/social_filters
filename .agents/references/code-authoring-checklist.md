@@ -31,7 +31,7 @@ The full reproducibility policy remains the source of truth. Read it when changi
 
 - Use notebooks to declare settings, load processed data, call `src/`, select data, and present results.
 - Keep imports and `UPPER_CASE` configuration values near the top.
-- Take activity, selectivity and shared-neuron rules from `src/analysis_definitions.py` (`dict(ACTIVE_NEURON)` etc.; see `docs/analysis_definitions.md`) instead of retyping thresholds. Write any deliberate override, with its reason, next to the import. When migrating an older notebook, compare its active counts before and after.
+- Take activity, selectivity, shared-neuron, cohort-inclusion and fish-level decision rules from `src/analysis_definitions.py` (`dict(ACTIVE_NEURON)` etc.; see `docs/analysis_definitions.md`) instead of retyping thresholds. Write any deliberate override, with its reason, next to the import. When migrating an older notebook, compare its active counts before and after.
 - Use short, single-purpose code cells with a brief Markdown explanation before each analysis step.
 - Keep execution ordered and explicit; do not depend on stale variables or out-of-order execution.
 - Move calculations reused by multiple notebooks, or verbose orchestration, into the owning `src/` module.

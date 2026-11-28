@@ -1,11 +1,12 @@
-# Analysis definitions
+# Analysis definitions and decisions
 
 The shared rules behind every calcium-imaging analysis notebook: which neurons count as **active**, **selective** or
-**shared**. They are defined once in [`src/analysis_definitions.py`](../src/analysis_definitions.py). Notebooks import
+**shared**, which fish and stimulus sets enter an analysis, how significant frames are detected, and when a per-fish
+result counts as supported. This is the single place for these decisions. They are defined once in [`src/analysis_definitions.py`](../src/analysis_definitions.py). Notebooks import
 them instead of typing the numbers again, so every notebook makes the same decisions.
 
 ```python
-from src.analysis_definitions import ACTIVE_NEURON, SELECTIVE_NEURON, SHARED_NEURON
+from src.analysis_definitions import ACTIVE_NEURON, SELECTIVE_NEURON, SHARED_NEURON, COHORT_INCLUSION, FISH_LEVEL_DECISION
 ACTIVE_SETTINGS = dict(ACTIVE_NEURON)  # a deliberate exception is written here, with the reason
 ```
 
@@ -32,6 +33,15 @@ Rules for changing a definition:
 | `SELECTIVE_NEURON.sparseness_method` | mean | Response per stimulus = mean z-score AUC over repetitions |
 | `SELECTIVE_NEURON.require_active_preferred` | True | Selective neurons must be active for their preferred stimulus |
 | `SHARED_NEURON.min_shared_active` | None | Shared = active for every stimulus of the set |
+| `COHORT_INCLUSION.min_stimulus_to_control_ratio` | 0.25 | A fish's stimulus set is used only if every stimulus activates ≥ 25% as many neurons as the set's control |
+| `FISH_LEVEL_DECISION.max_p_expected` | 0.05 | Supported if the exact one-sided sign-flip p < 0.05 ... |
+| `FISH_LEVEL_DECISION.min_fraction_expected_direction` | 0.8 | ... and ≥ 80% of fish go in the expected direction |
+| `SIGNIFICANCE_DETECTION.input_neurons` | kept | The detector runs on the kept neurons' merged dF/F only |
+| `SIGNIFICANCE_DETECTION.n_bins` | 2200 | Grid bins of the transition-density estimate |
+| `SIGNIFICANCE_DETECTION.k_neighbors` | 100 | Neighbours for the adaptive smoothing |
+| `SIGNIFICANCE_DETECTION.confCutOff` | 90 | Confidence cut-off (%) of the significance map |
+| `SIGNIFICANCE_DETECTION.tauDecay` | 6.0 | GCaMP decay time constant (s) |
+| `SIGNIFICANCE_DETECTION.random_state` | 0 | Seed (the result is reproducible) |
 
 ## Definitions
 
@@ -85,7 +95,13 @@ Owner: `response_selectivity.compute_stimulus_selectivity_metrics`, through
 | `mean_x_reliability` | Mean × fraction of responding repetitions (step 1 of "active"). |
 
 The choice of method is still being compared (Exp 5 reference-space notebook, section 7c); `mean` stays the default
-until it is decided.
+until it is decided. With 4 repetitions, `mean` lets one strong repetition dominate; `median` needs a response in at
+least 2 repetitions; `active_only` makes every neuron active for exactly one stimulus selective; `mean_x_reliability`
+down-weights stimuli with few responding repetitions. On half of the repetitions (held-out tests) `median` equals
+`mean` and `active_only` is not defined.
+
+Local choices (not shared definitions): `exp_05_map_positions/04_shared_selective_lateralization.ipynb` uses
+`mean_x_reliability` as its main method (user decision 2026-11-27) and repeats the result with the other three.
 
 ### Selective neuron (for one stimulus of a set)
 Lifetime sparseness over the set > `sparseness_threshold`, that stimulus is the preferred (largest) response, and, with
@@ -97,6 +113,38 @@ Used when comparing a set such as the Exp 5 position sweeps B1-B4. Owner: `refer
 - **Selective:** not shared, and selective for one stimulus (above).
 - **Partial:** active for at least one stimulus of the set, but neither shared nor selective.
 - Neurons active for none of the stimuli belong to no group.
+
+### Which fish and stimulus sets enter an analysis (cohort)
+Two steps, applied to every fish the same way and decided before looking at the result:
+1. **Quality review** (per fish): the experiment's review table
+   `Results/Paper/2p_derived/<experiment>/experiment_overview.csv`. Fish with `Final decision` = exclude are not used.
+2. **Silent-stimulus rule** (per fish and stimulus set, e.g. the left Bs): the set is used only if *every* stimulus of
+   the set activates at least `min_stimulus_to_control_ratio` (25%) as many kept neurons as the set's control (Exp 5:
+   LeBcontrol / RiBcontrol). One silent stimulus would turn shared neurons into partial ones and inflate selectivity,
+   and the set's groups are defined on all its stimuli, so the whole set is left out for that fish; the fish's other
+   set is still used. Owner: `several_fish_selection.stimulus_set_inclusion` (notebook maps:
+   `mask_excluded_sets`; per-set analyses: `lateralization_analysis.keep_included_sets`).
+
+So the two stimulus sets can have different fish. Per-fish results average the sets a fish has, so each fish counts
+once. Exp 5 (2026-11-28, 10 fish x 2 sets): excluded ratios 0.07, 0.14, 0.15 and 0.248 (L684_f03 left, just below
+0.25); included ratios 0.31 to 0.94. The rule compares stimuli with the set's own control, so a side that responds
+weakly overall (L733_f05 left: control activates 39% of kept neurons, other sets 65-97%) is still included.
+
+### Significant-frame detection (preprocessing)
+`significant_trace_detection.compute_noise_model_romano_fast_modular` on the kept neurons' merged dF/F
+(`dfof[:, kept_neuron_indices]`) with the `SIGNIFICANCE_DETECTION` values, saved as
+`plots/significant_traces/<fish>_significant_traces.npz` (`raster`, `deltaF_center`), as in
+`notebooks/calcium/shared/General_analysis_single_fish_reusable.ipynb` cells 12-13. The noise model is fitted on all
+input neurons together, so fish with few kept neurons (e.g. L684_f03, 110) get a less constrained model; check the
+raster against the z-score before accepting a new cache.
+
+### When a per-fish result is supported
+Fish are the unit of inference: each fish gives one value (e.g. ipsi − contra), and the summary is
+`fish_level_statistics.summarize_fish_level_effects`. A result is **supported** when the exact one-sided sign-flip
+p < `max_p_expected` **and** at least `min_fraction_expected_direction` of the fish go in the expected direction;
+otherwise not supported (report k/n fish and the mean). The rule is fixed before running an analysis; results are
+worded "k/n fish", and other p-values are descriptive. Sensitivity runs (e.g. without one fish) are reported beside
+the main result, never instead of it.
 
 ### Reference-brain positions and hemispheres
 Kept neurons are placed in the reference brain `ref_L433_f02` through the registration pipeline's ROI tables
@@ -111,7 +159,8 @@ frame rate (`fps_2p`), prestimulus time (`t_pre_s`), trace length (`t_post_s`) a
 stimuli start moving at another time overrides `motion_onset_s` in its notebook and says why.
 
 ## Notebooks using these definitions
-Migrated: `notebooks/calcium/exp_05_map_positions/03_reference_space_maps.ipynb`.
+Migrated: `notebooks/calcium/exp_05_map_positions/03_reference_space_maps.ipynb` and
+`04_shared_selective_lateralization.ipynb` (both with the cohort rule and a cohort register).
 
 Not yet migrated. These notebooks type the activity values themselves (0.10, 1 s, 2 of 4, onset 8 s, tau 6 s as of
 2026-11-27, without the positive-response rule): `exp_01_flickering/02` and `03`, `exp_05_map_positions/01`,
@@ -121,5 +170,8 @@ Not yet migrated. These notebooks type the activity values themselves (0.10, 1 s
 after.
 
 ## History
+- 2026-11-28: added the cohort rule (quality review + silent-stimulus rule, ratio 0.25 to the control), the fish-level
+  decision rule (p < 0.05 and ≥ 80% of fish) and the significant-frame detection settings. Exp 5 notebooks 03 and 04
+  moved from 5 fish (both sets) to the rule-based cohort.
 - 2026-11-27: first version. Activity rules = notebook 01 Cell 06 plus the new positive-response rule; sparseness
   threshold 0.7; sparseness method `mean`; shared = active for all stimuli of the set.
